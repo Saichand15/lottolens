@@ -1,0 +1,581 @@
+import { buildPuzzleBoxes } from './puzzleCapture.js'
+import { analyzePuzzleComparisons } from './puzzleCompare.js'
+
+const METHODS = ['pattern', 'seed-step']
+const TRAINING_DRAWS = 20
+const TEST_DRAWS = 10
+const MIN_TRAINING_DRAWS = 10
+
+function repeatedTailLength(draws) {
+  const keys = draws.map(draw => [...draw].sort((a, b) => a - b).join(','))
+  for (let size = 2; size <= Math.floor(keys.length / 2); size++) {
+    if (keys.slice(-size).every((key, index) => key === keys[keys.length - size * 2 + index])) return size
+  }
+  return 0
+}
+
+export function findSeedStepMatches(boxes) {
+  const matches = []
+  boxes.forEach((box, position) => {
+    const values = box.values.map(item => item.n ?? item.number)
+    values.forEach((number, index) => {
+      if (!Number.isInteger(number) || number < 1 || number > 45) return
+      const count = box.values[index].seedCount
+      if (!Number.isInteger(count) || count < 1 || count > 5) return
+      const steps = count < 5 ? [count, count * 10] : [count]
+      const row = Math.floor(index / 6)
+      const column = index % 6
+      const neighbors = []
+      if (column > 0) neighbors.push(index - 1)
+      if (column < 5) neighbors.push(index + 1)
+      if (row > 0) neighbors.push(index - 6)
+      neighbors.push(index + 6)
+      neighbors.forEach(targetIndex => {
+        const target = values[targetIndex]
+        if (!Number.isInteger(target) || target < 1 || target > 45) return
+        steps.forEach(step => {
+          for (const sign of [1, -1]) {
+            if (number + sign * step !== target) continue
+            matches.push({
+              number: target, seed: box.seed, position: position + 1, count,
+              from: number, step, sign,
+              row: row + 1, column: column + 1,
+              targetRow: Math.floor(targetIndex / 6) + 1, targetColumn: targetIndex % 6 + 1,
+              formula: `${number} ${sign === 1 ? '+' : '-'} ${step} = ${target}`,
+            })
+          }
+        })
+      })
+    })
+  })
+  return matches
+}
+
+function forms(number) {
+  const digits = String(number).split('').map(Number)
+  const sum = digits.reduce((a, b) => a + b, 0)
+  const inverse = Number(String(number).split('').reverse().join(''))
+  const result = [{ value: number, label: String(number) }]
+  if (sum !== number) result.push({ value: sum, label: `(${digits.join(' + ')})` })
+  if (inverse >= 1 && inverse <= 45 && !result.some(form => form.value === inverse)) {
+    result.push({ value: inverse, label: `reverse(${number})` })
+  }
+  return result
+}
+
+function neighbors(index, length) {
+  const result = []
+  if (index % 6 > 0) result.push(index - 1)
+  if (index % 6 < 5 && index + 1 < length) result.push(index + 1)
+  if (index >= 6) result.push(index - 6)
+  if (index + 6 < length) result.push(index + 6)
+  return result
+}
+
+export function findPuzzlePatternMatches(boxes) {
+  const matches = []
+  boxes.forEach(box => {
+    const cells = box.values.map((item, index) => ({
+      number: item.n ?? item.number, count: item.seedCount, index,
+      row: Math.floor(index / 6) + 1, column: index % 6 + 1,
+    }))
+    cells.forEach((left, leftIndex) => {
+      for (const rightIndex of neighbors(leftIndex, cells.length).filter(index => index > leftIndex)) {
+        const right = cells[rightIndex]
+        const targets = new Set([...neighbors(leftIndex, cells.length), ...neighbors(rightIndex, cells.length)])
+        targets.delete(leftIndex)
+        targets.delete(rightIndex)
+        for (const a of forms(left.number)) for (const b of forms(right.number)) {
+          const sum = a.value + b.value
+          const calculations = [
+            { value: sum, formula: `${a.label} + ${b.label} = ${sum}` },
+            { value: a.value - b.value, formula: `${a.label} - ${b.label} = ${a.value - b.value}` },
+            { value: b.value - a.value, formula: `${b.label} - ${a.label} = ${b.value - a.value}` },
+          ]
+          if (sum >= 10) {
+            const folded = String(sum).split('').reduce((total, digit) => total + Number(digit), 0)
+            calculations.push({ value: folded, formula: `${a.label} + ${b.label} = ${sum}; digit sum = ${folded}` })
+          }
+          for (const calculation of calculations) {
+            if (calculation.value < 1 || calculation.value > 45) continue
+            for (const targetIndex of targets) {
+              const target = cells[targetIndex]
+              const targetForms = forms(target.number)
+              if (Number.isInteger(target.count) && target.count >= 1 && target.count <= 5) {
+                targetForms.push({ value: target.number + target.count, label: `${target.number} + ${target.count}s` })
+                targetForms.push({ value: target.number - target.count, label: `${target.number} - ${target.count}s` })
+                if (target.count < 5) {
+                  targetForms.push({ value: target.number + target.count * 10, label: `${target.number} + ${target.count * 10}s` })
+                  targetForms.push({ value: target.number - target.count * 10, label: `${target.number} - ${target.count * 10}s` })
+                }
+              }
+              for (const targetForm of targetForms.filter(form => form.value === calculation.value)) {
+                matches.push({
+                  number: calculation.value, seed: box.seed,
+                  formula: calculation.formula, left, right, target,
+                  targetFormula: `${targetForm.label} = ${calculation.value}`,
+                })
+              }
+            }
+          }
+        }
+      }
+    })
+  })
+  return matches
+}
+
+export function findDerivedNeighborMatches(boxes) {
+  const matches = []
+  boxes.forEach(box => {
+    const cells = box.values.map((item, index) => ({
+      number: item.n ?? item.number, index,
+      row: Math.floor(index / 6) + 1, column: index % 6 + 1,
+    }))
+    cells.forEach((left, leftIndex) => {
+      for (const rightIndex of neighbors(leftIndex, cells.length).filter(index => index > leftIndex)) {
+        const right = cells[rightIndex]
+        for (const a of forms(left.number)) for (const b of forms(right.number)) {
+          const sum = a.value + b.value
+          const calculations = [
+            { value: sum, formula: `${a.label} + ${b.label} = ${sum}` },
+            { value: a.value - b.value, formula: `${a.label} - ${b.label} = ${a.value - b.value}` },
+            { value: b.value - a.value, formula: `${b.label} - ${a.label} = ${b.value - a.value}` },
+          ]
+          if (sum >= 10) {
+            const folded = String(sum).split('').reduce((total, digit) => total + Number(digit), 0)
+            calculations.push({ value: folded, formula: `${a.label} + ${b.label} = ${sum}; digit sum = ${folded}` })
+          }
+          calculations
+            .filter(calculation => calculation.value >= 1 && calculation.value <= 45)
+            .forEach(calculation => {
+              matches.push({
+                number: calculation.value, seed: box.seed, formula: calculation.formula, left, right,
+              })
+            })
+        }
+      }
+    })
+  })
+  return matches
+}
+
+export function findCountCalculations(boxes) {
+  const calculations = []
+  boxes.forEach(box => {
+    const cells = box.values.map((item, index) => ({
+      number: item.n ?? item.number,
+      count: item.seedCount,
+      index,
+      row: Math.floor(index / 6) + 1,
+      column: index % 6 + 1,
+    }))
+    cells.forEach(cell => {
+      if (!Number.isInteger(cell.count) || cell.count < 1 || cell.count > 5) return
+      const steps = cell.count < 5 ? [cell.count, cell.count * 10] : [cell.count]
+      for (const form of forms(cell.number)) for (const step of steps) for (const sign of [1, -1]) {
+        const value = form.value + sign * step
+        if (value < 1 || value > 45) continue
+        const formula = `${form.label} ${sign === 1 ? '+' : '-'} ${step} = ${value}`
+        for (const targetIndex of neighbors(cell.index, cells.length)) {
+          const target = cells[targetIndex]
+          const targetForms = forms(target.number)
+          if (Number.isInteger(target.count) && target.count >= 1 && target.count <= 5) {
+            targetForms.push({ value: target.number + target.count, label: `${target.number} + ${target.count}s` })
+            targetForms.push({ value: target.number - target.count, label: `${target.number} - ${target.count}s` })
+            if (target.count < 5) {
+              targetForms.push({ value: target.number + target.count * 10, label: `${target.number} + ${target.count * 10}s` })
+              targetForms.push({ value: target.number - target.count * 10, label: `${target.number} - ${target.count * 10}s` })
+            }
+          }
+          for (const targetForm of targetForms.filter(candidate => candidate.value === value)) {
+            calculations.push({
+              number: value,
+              seed: box.seed,
+              row: cell.row,
+              column: cell.column,
+              targetRow: target.row,
+              targetColumn: target.column,
+              targetFormula: `${targetForm.label} = ${value}`,
+              formula,
+            })
+          }
+        }
+      }
+    })
+  })
+  return calculations
+}
+
+function isDirectPatternFormula(formula = '') {
+  return !formula.includes('digit sum =') && !formula.includes('(') && !formula.includes('reverse(')
+}
+
+function appendCloseFriendProof(entry, text, limit = 4) {
+  if (!text || entry.proofs.includes(text) || entry.proofs.length >= limit) return
+  entry.proofs.push(text)
+}
+
+export function buildPuzzleBoxCloseFriends(boxes, { perNumberProofs = 4, maxNumbersPerSeed = 10 } = {}) {
+  const rowsBySeed = new Map()
+  boxes.forEach(box => {
+    const perNumber = new Map()
+    box.values.forEach(item => {
+      perNumber.set(item.n ?? item.number, {
+        number: item.n ?? item.number,
+        proofs: [],
+        friends: new Set(),
+        strength: 0,
+      })
+    })
+    rowsBySeed.set(box.seed, perNumber)
+  })
+
+  const perSeedNumbers = new Map(boxes.map(box => [box.seed, new Set(box.values.map(item => item.n ?? item.number))]))
+  const ensure = (seed, number) => rowsBySeed.get(seed)?.get(number) || null
+
+  findPuzzlePatternMatches(boxes).forEach(match => {
+    const seedNumbers = perSeedNumbers.get(match.seed)
+    if (!seedNumbers?.has(match.target.number)) return
+    const entry = ensure(match.seed, match.target.number)
+    if (!entry) return
+    entry.friends.add(match.left.number)
+    entry.friends.add(match.right.number)
+    entry.strength += isDirectPatternFormula(String(match.formula || '')) ? 2 : 1
+    appendCloseFriendProof(entry, `${match.formula} -> ${match.targetFormula}`, perNumberProofs)
+  })
+
+  findSeedStepMatches(boxes).forEach(match => {
+    const seedNumbers = perSeedNumbers.get(match.seed)
+    if (!seedNumbers?.has(match.number)) return
+    const entry = ensure(match.seed, match.number)
+    if (!entry) return
+    entry.friends.add(match.from)
+    entry.strength += 1.6
+    appendCloseFriendProof(entry, `${match.formula} (${match.count}s)`, perNumberProofs)
+  })
+
+  findDerivedNeighborMatches(boxes).forEach(match => {
+    const seedNumbers = perSeedNumbers.get(match.seed)
+    if (!seedNumbers?.has(match.number)) return
+    const entry = ensure(match.seed, match.number)
+    if (!entry) return
+    entry.friends.add(match.left.number)
+    entry.friends.add(match.right.number)
+    entry.strength += 0.6
+    appendCloseFriendProof(entry, `${match.formula} (derived)`, perNumberProofs)
+  })
+
+  findCountCalculations(boxes).forEach(match => {
+    const seedNumbers = perSeedNumbers.get(match.seed)
+    if (!seedNumbers?.has(match.number)) return
+    const entry = ensure(match.seed, match.number)
+    if (!entry) return
+    entry.strength += 0.5
+    appendCloseFriendProof(entry, `${match.formula} -> ${match.targetFormula} (count rule)`, perNumberProofs)
+  })
+
+  return boxes.map(box => ({
+    seed: box.seed,
+    items: [...(rowsBySeed.get(box.seed)?.values() || [])]
+      .filter(item => item.proofs.length > 0)
+      .sort((a, b) => b.strength - a.strength || b.proofs.length - a.proofs.length || a.number - b.number)
+      .slice(0, maxNumbersPerSeed)
+      .map(item => ({ ...item, friends: [...item.friends].sort((a, b) => a - b) })),
+  }))
+}
+
+export function puzzleBrainEvidence(history, { windowSize = 100, directions } = {}) {
+  if (!history.length || !directions || !Object.values(directions).some(Boolean)) return []
+  return analyzePuzzleBoxes(asOfPuzzleBoxes(history, windowSize, directions))
+}
+
+function asOfPuzzleBoxes(history, windowSize, directions) {
+  if (!history.length) return []
+  const window = windowSize === 'ALL' ? history : history.slice(-windowSize)
+  return buildPuzzleBoxes(window, window.length - 1, directions, history.slice(-5))
+}
+
+export function analyzePuzzleBoxes(boxes) {
+  const evidence = new Map()
+  const entryFor = number => {
+    if (!evidence.has(number)) evidence.set(number, {
+      number, puzzleSeeds: new Set(), exactSeeds: new Set(), nearSeeds: new Set(),
+      outputSeeds: new Set(), stepSeeds: new Set(), stepMatches: [], patternSeeds: new Set(),
+      patternMatches: [], derivedSeeds: new Set(), derivedMatches: [],
+      countSeeds: new Set(), countMatches: [], examples: {},
+    })
+    return evidence.get(number)
+  }
+  for (const box of boxes) {
+    box.values.forEach(value => {
+      if (value.n >= 1 && value.n <= 45) entryFor(value.n).puzzleSeeds.add(box.seed)
+    })
+    for (const match of analyzePuzzleComparisons(box.values).matches) {
+      const entry = entryFor(match.output)
+      entry[`${match.status}Seeds`].add(box.seed)
+      if (!entry.examples[match.status]) entry.examples[match.status] = {
+        seed: box.seed, formula: match.formula, status: match.status,
+        targetFormula: match.targetFormula || null, targetNumber: match.target?.number ?? null,
+      }
+    }
+  }
+  findSeedStepMatches(boxes).forEach(match => {
+    const entry = entryFor(match.number)
+    entry.stepSeeds.add(match.seed)
+    entry.stepMatches.push(match)
+  })
+  findPuzzlePatternMatches(boxes).forEach(match => {
+    const entry = entryFor(match.number)
+    entry.patternSeeds.add(match.seed)
+    if (entry.patternMatches.filter(item => item.seed === match.seed).length < 10) entry.patternMatches.push(match)
+  })
+  findDerivedNeighborMatches(boxes).forEach(match => {
+    const entry = entryFor(match.number)
+    entry.derivedSeeds.add(match.seed)
+    if (entry.derivedMatches.filter(item => item.seed === match.seed).length < 10) entry.derivedMatches.push(match)
+  })
+  findCountCalculations(boxes).forEach(match => {
+    const entry = entryFor(match.number)
+    entry.countSeeds.add(match.seed)
+    if (entry.countMatches.filter(item => item.seed === match.seed).length < 10) entry.countMatches.push(match)
+  })
+  return [...evidence.values()].map(item => ({
+    number: item.number,
+    puzzleSeeds: item.puzzleSeeds.size,
+    exactSeeds: item.exactSeeds.size,
+    nearSeeds: item.nearSeeds.size,
+    outputSeeds: item.outputSeeds.size,
+    stepSeeds: item.stepSeeds.size,
+    stepMatches: item.stepMatches,
+    patternSeeds: item.patternSeeds.size,
+    patternMatches: item.patternMatches,
+    derivedSeeds: item.derivedSeeds.size,
+    derivedMatches: item.derivedMatches,
+    countSeeds: item.countSeeds.size,
+    countMatches: item.countMatches,
+    examples: item.examples,
+  }))
+}
+
+function rank(evidence, method) {
+  const score = item => {
+    if (method === 'pattern') return item.patternSeeds
+    if (method === 'seed-step') return item.stepSeeds
+    if (method === 'puzzle') return item.puzzleSeeds
+    if (method === 'exact') return item.exactSeeds
+    if (method === 'outputs') return item.outputSeeds
+    return item.puzzleSeeds + item.exactSeeds + item.outputSeeds
+  }
+  return evidence.filter(item => score(item) > 0)
+    .map(item => ({ ...item, score: score(item) }))
+    .sort((a, b) => b.score - a.score || a.number - b.number)
+}
+
+function patternFormulaWeight(match) {
+  const formula = String(match?.formula || '')
+  let weight = 1
+  if (formula.includes('digit sum =')) weight *= 0.55
+  else if (formula.includes('reverse(')) weight *= 1.1
+  else if (formula.includes('(')) weight *= 0.75
+  else weight *= 1.25
+  if (String(match?.targetFormula || '').includes(' + ') && String(match?.targetFormula || '').includes('s')) weight += 0.1
+  return weight
+}
+
+export function rankPatternEvidence(evidence) {
+  return (evidence || [])
+    .filter(item => item.patternSeeds > 0)
+    .map(item => {
+      const bySeed = new Map()
+      ;(item.patternMatches || []).forEach(match => {
+        const score = patternFormulaWeight(match)
+        const seedScores = bySeed.get(match.seed) || []
+        seedScores.push(score)
+        bySeed.set(match.seed, seedScores)
+      })
+      const weighted = [...bySeed.values()].reduce((sum, values) => {
+        values.sort((a, b) => b - a)
+        return sum + values.slice(0, 3).reduce((s, value) => s + value, 0)
+      }, 0)
+      const directCount = (item.patternMatches || []).filter(match => {
+        const formula = String(match.formula || '')
+        return isDirectPatternFormula(formula)
+      }).length
+      const directSeedCount = new Set((item.patternMatches || [])
+        .filter(match => isDirectPatternFormula(String(match.formula || '')))
+        .map(match => match.seed)).size
+      const countAnchoredTarget = (item.patternMatches || []).some(match => {
+        const targetFormula = String(match.targetFormula || '')
+        return /[+-]\s+\d+s\s+=/.test(targetFormula)
+      })
+      const countAnchoredSeedCount = new Set((item.patternMatches || [])
+        .filter(match => /[+-]\s+\d+s\s+=/.test(String(match.targetFormula || '')))
+        .map(match => match.seed)).size
+      const countBridgeSeedCount = new Set((item.countMatches || [])
+        .filter(match => /[+-]\s+\d+s\s+=/.test(String(match.targetFormula || '')))
+        .map(match => match.seed)).size
+      let score = item.patternSeeds * 5 +
+        item.puzzleSeeds * 4 +
+        item.stepSeeds * 2.5 +
+        item.derivedSeeds * 0.4 +
+        item.countSeeds * 0.6 +
+        directCount * 1.2 +
+        directSeedCount * 2.4 +
+        countAnchoredSeedCount * 3 +
+        countBridgeSeedCount * 2.4 +
+        weighted
+      if (item.puzzleSeeds === 0) score *= countAnchoredTarget ? 0.9 : 0.3
+      if (item.number <= 14) {
+        const strongLowerBand = directSeedCount >= 3 && item.stepSeeds >= 2 && item.puzzleSeeds >= 4
+        score *= strongLowerBand ? 0.92 : 0.62
+      }
+      if (item.number <= 9) {
+        const strongSingleDigit = item.patternSeeds >= 5 && item.puzzleSeeds >= 4 && directCount >= 6
+        score *= strongSingleDigit ? 0.85 : 0.55
+      }
+      score = +score.toFixed(3)
+      return {
+        ...item,
+        score,
+        weighted: +weighted.toFixed(3),
+        directCount,
+        directSeedCount,
+        countAnchoredSeedCount,
+        countBridgeSeedCount,
+      }
+    })
+    .sort((a, b) => b.score - a.score || b.patternSeeds - a.patternSeeds || b.stepSeeds - a.stepSeeds || a.number - b.number)
+}
+
+export function rankStepEvidence(evidence) {
+  return (evidence || [])
+    .filter(item => item.stepSeeds > 0)
+    .map(item => ({
+      ...item,
+      score: +(item.stepSeeds * 6 + Math.min(item.stepMatches.length, 20) * 0.5 + item.patternSeeds * 1.5).toFixed(3),
+    }))
+    .sort((a, b) => b.score - a.score || b.stepSeeds - a.stepSeeds || b.patternSeeds - a.patternSeeds || a.number - b.number)
+}
+
+function evaluate(evidence, actual, method) {
+  const ordered = orderEvidenceByMethod(evidence, method)
+  const picks = ordered.slice(0, 5).map(item => item.number)
+  return {
+    picks,
+    hits: picks.filter(number => actual.includes(number)),
+    expected: picks.length * 5 / 45,
+  }
+}
+
+function orderEvidenceByMethod(evidence, method) {
+  if (method === 'pattern') return rankPatternEvidence(evidence)
+  if (method === 'seed-step') return rankStepEvidence(evidence)
+  return rank(evidence, method)
+}
+
+function explainMisses(row, ordered, method) {
+  const rankByNumber = new Map(ordered.map((item, index) => [item.number, index + 1]))
+  const picks = new Set(ordered.slice(0, 5).map(item => item.number))
+  return row.actual.filter(number => !picks.has(number)).map(number => {
+    const evidence = row.evidence.find(item => item.number === number)
+    const rank = rankByNumber.get(number) || null
+    if (!evidence) return { number, rank, reason: 'No puzzle evidence found in this draw snapshot.' }
+    if (method === 'pattern' && evidence.patternSeeds === 0) {
+      return { number, rank, reason: 'No neighbor arithmetic proof for this number.' }
+    }
+    if (method === 'seed-step' && evidence.stepSeeds === 0) {
+      return { number, rank, reason: 'No adjacent s-count proof for this number.' }
+    }
+    if (rank && rank > 5) {
+      return {
+        number, rank,
+        reason: `Evidence exists but ranked below top 5 (pattern ${evidence.patternSeeds}, step ${evidence.stepSeeds}, puzzle ${evidence.puzzleSeeds}).`,
+      }
+    }
+    return {
+      number, rank,
+      reason: `Low-weight evidence only (pattern ${evidence.patternSeeds}, step ${evidence.stepSeeds}, puzzle ${evidence.puzzleSeeds}).`,
+    }
+  })
+}
+
+function selectMethod(rows) {
+  if (rows.length < MIN_TRAINING_DRAWS) return null
+  const methods = METHODS.map(method => {
+    const evaluations = rows.map(row => evaluate(row.evidence, row.actual, method))
+    return {
+      method,
+      hits: evaluations.reduce((sum, row) => sum + row.hits.length, 0),
+      expected: evaluations.reduce((sum, row) => sum + row.expected, 0),
+    }
+  })
+  methods.sort((a, b) => (b.hits - b.expected) - (a.hits - a.expected) ||
+    METHODS.indexOf(a.method) - METHODS.indexOf(b.method))
+  return methods[0]
+}
+
+export function analyzePuzzleBrain(draws, { windowSize = 100, directions } = {}) {
+  if (!Array.isArray(draws) || draws.some(draw => !Array.isArray(draw) || draw.length !== 5 ||
+    new Set(draw).size !== 5 || draw.some(n => !Number.isInteger(n) || n < 1 || n > 45))) {
+    throw new Error('Puzzle brain requires draws of five distinct numbers from 1 to 45.')
+  }
+  if (windowSize !== 'ALL' && (!Number.isInteger(windowSize) || windowSize < 1)) {
+    throw new Error('Puzzle brain requires a positive window size or ALL.')
+  }
+  const duplicateTail = repeatedTailLength(draws)
+  if (!directions || !Object.values(directions).some(Boolean)) {
+    return { status: 'no-directions', duplicateTail, test: [], ranked: [] }
+  }
+
+  const start = Math.max(1, draws.length - TRAINING_DRAWS - TEST_DRAWS)
+  const rows = []
+  for (let i = start; i < draws.length; i++) {
+    rows.push({
+      drawNum: i + 1,
+      evidence: puzzleBrainEvidence(draws.slice(0, i), { windowSize, directions }),
+      actual: draws[i],
+    })
+  }
+  const test = []
+  for (let index = Math.max(0, rows.length - TEST_DRAWS); index < rows.length; index++) {
+    const training = rows.slice(Math.max(0, index - TRAINING_DRAWS), index)
+    const selected = selectMethod(training)
+    if (!selected) continue
+    const row = rows[index]
+    const ordered = orderEvidenceByMethod(row.evidence, selected.method)
+    const picks = ordered.slice(0, 5).map(item => item.number)
+    const hitsForRow = picks.filter(number => row.actual.includes(number))
+    test.push({
+      drawNum: row.drawNum,
+      actual: row.actual,
+      method: selected.method,
+      picks,
+      hits: hitsForRow,
+      expected: picks.length * 5 / 45,
+      missed: explainMisses(row, ordered, selected.method),
+    })
+  }
+  const training = rows.slice(-TRAINING_DRAWS)
+  const selected = selectMethod(training)
+  const boxes = asOfPuzzleBoxes(draws, windowSize, directions)
+  const evidence = analyzePuzzleBoxes(boxes)
+  const learnedRanking = selected ? rank(evidence, selected.method) : []
+  const stepEvidence = rankStepEvidence(evidence)
+  const patternEvidence = rankPatternEvidence(evidence)
+  const countEvidence = evidence.filter(item => item.countSeeds > 0)
+    .sort((a, b) => b.countSeeds - a.countSeeds || a.number - b.number)
+  const hits = test.reduce((sum, row) => sum + row.hits.length, 0)
+  const expected = test.reduce((sum, row) => sum + row.expected, 0)
+  const supported = selected && learnedRanking.length >= 5 && selected.hits > selected.expected &&
+    test.length === TEST_DRAWS && hits > expected
+  const status = duplicateTail ? 'duplicate-data' : supported ? 'experimental' : 'insufficient-evidence'
+  const rankingMethod = status === 'experimental' ? selected.method : 'pattern'
+  const ranked = rankingMethod === 'pattern' ? patternEvidence : stepEvidence
+  return {
+    status, duplicateTail, test, ranked, rankingMethod, boxes, stepEvidence, patternEvidence, countEvidence, selected,
+    trainingDraws: training.length,
+    testHits: hits,
+    testExpected: expected,
+  }
+}

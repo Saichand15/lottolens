@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
+import { backtestHybridPrediction, getHybridLearningSummary } from '../utils/hybridPrediction'
 import './AiChat.css'
 
 const QUICK_PROMPTS = [
@@ -30,7 +31,22 @@ export default function AiChat({ prediction, draws }) {
     if (!prediction || !draws) return ''
     const { results, seeds, nextDrawNum, drawNum } = prediction
     const top15 = results.slice(0, 15)
-    const recentDraws = draws.slice(-5).map((d, i) => `D${draws.length - 4 + i}: [${d.join(', ')}]`).join('\n')
+    const recentDraws = draws.slice(-10).map((d, i) => `D${draws.length - 9 + i}: [${d.join(', ')}]`).join('\n')
+    const recentTest = backtestHybridPrediction(draws, { lastN: 10, topK: 20 })
+    const learning = getHybridLearningSummary()
+    const testAverage = recentTest.length
+      ? (recentTest.reduce((sum, r) => sum + r.exact.length, 0) / recentTest.length).toFixed(2)
+      : '0.00'
+    const testSummary = recentTest.map(r =>
+      `D${r.drawNum}: actual=[${r.actual.join(', ')}] top20_hits=${r.exact.length} pm1=${r.pm1.length} pm2=${r.pm2.length}`
+    ).join('\n')
+    const tuning = prediction.recentTest?.adjustments
+      ? Object.entries(prediction.recentTest.adjustments)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 12)
+          .map(([n, pts]) => `#${n}:${pts > 0 ? '+' : ''}${pts}`)
+          .join(', ')
+      : 'none'
 
     return `
 LOTTERY PREDICTION CONTEXT:
@@ -43,8 +59,16 @@ ${top15.map((r, i) =>
   `#${i+1}. Number ${r.number} (tier:${r.tier} score:${r.score}) — laser_direct:${r.laserDirect} corner:${r.laserCorner} trans:${r.transScore.toFixed(0)} w50:${r.w50Score.toFixed(0)} gap:${r.gap} freq:${r.freq}% — beam_from_seeds:[${r.directSeeds.join(',')}]`
 ).join('\n')}
 
-RECENT 5 DRAWS:
+RECENT 10 DRAWS:
 ${recentDraws}
+
+RETROACTIVE LAST-10 TEST (top 20):
+Average exact hits: ${testAverage}/5
+${testSummary}
+
+NEW AI-BRAIN TUNING ADJUSTMENTS:
+${tuning || 'none'}
+Recent browser learning records: ${learning?.totalRecords || 0}
 
 SCORING METHOD:
 - Laser beams: NE/SE diagonals fired from each seed (30% weight)

@@ -39,7 +39,7 @@ test('preserves POST validation and chat response without network requests', asy
   const missing = await handler({ ...event, body: '{}' })
   assert.equal(missing.statusCode, 400)
   assert.deepEqual(JSON.parse(missing.body), { error: 'Missing message' })
-  const oversized = await handler({ ...event, body: 'x'.repeat(8001) })
+  const oversized = await handler({ ...event, body: 'x'.repeat(12001) })
   assert.equal(oversized.statusCode, 413)
   assert.equal(fetchMock.mock.callCount(), 0)
 

@@ -186,6 +186,16 @@ The most powerful page. Displays the full draw history as a **2D matrix**:
 - Click any number → shows FriendshipPanel with 5 tabs
 - LaserLayer SVG overlay shows beam paths
 
+Hot Grid's AI Brain explains observed numbers using the displayed puzzle boxes, cell s counts
+(1/10, 2/20, 3/30, 4/40, or 5), digit sums, inverses, and neighboring arithmetic with coordinates.
+Its separate as-of check selects among puzzle rules on earlier draws and reports a 10-draw
+walk-forward check against the equal-size random expectation. Repeated consecutive history blocks
+are flagged; unvalidated suggestions remain visible with a warning and use neighbor arithmetic
+rather than a rule tuned on the duplicated history. Arithmetic matches and small backtests do not establish
+predictive power. The explanation uses the visible historical puzzle view, which may contain later
+data; suggestions and the as-of test do not. Click a suggested or observed number, then select a
+seed and calculation to see the participating puzzle cells. Puzzle values and the historical puzzle view are unchanged.
+
 ### 5.4 PredictPage (`/predict`)
 Runs `computeFullPrediction()` and displays ranked candidates:
 - **🔥 Hot** tier — high score numbers
@@ -233,6 +243,8 @@ Form to submit new draw result:
 ### 5.10 Lotto Hot Grid (`/lotto/hotgrid`)
 
 - **Compare**, immediately beside **Touch**, provides a full-width visual calculator. Choose the accumulated Repeat Capture grid (same first 24 cells and session seed counts), the combined all-seed ranking, or an individual automatic seed box. Automatic sources share All Puzzle Values' Draw/window/direction controls; accumulated session captures are not changed by the Draw selector.
+- **AI Brain** tab applies rule-style transformations on the five seed boxes (self value, digit-sum alias like `12→3`, inverse like `14↔41`, and beside/up-down transforms including sum-fold, `+ones`, `+digit-sum`, and difference). It ranks values by rule support and shows top picks with traceable reasons.
+- AI Brain includes live tuning controls: presets, per-rule weight sliders, and optional target-number boosting. Each ranked value shows score breakdown by rule group (`self`, `digit`, `inverse`, `beside`, `repeat`, `target`) so you can verify exactly why a number is rising.
 - Click a cell or calculated output to open a keyboard-accessible popup. Previous/Next or the calculation selector switches formulas and highlights the exact participating coordinates: blue operands, green exact results, amber one-off results, and an outlined count label. Pulses stop after three cycles and respect reduced-motion preferences.
 - Compare requires the two numeric operands to share an immediate horizontal/vertical edge. A third/result cell must touch at least one operand, forming a straight or L shape; the pivot cannot be the result if that leaves diagonal or gapped operands. For example, adjacent `11`/`9` may check `25` below `11`, but diagonal `9`/`25` cannot be a pair just because both touch `11`. No row wrapping, first/last corner jumps, or skipping an intervening cell is allowed. Whole numbers and digit sums can be added/subtracted in either order, optionally adding one operand's `s` seed count. A number can also add its own or an immediately neighboring count without using that neighbor's number; formulas show the transformation and count's source coordinates.
 - Calculated outputs in 1-45 may be absent from the grid. **Exact visible match** checks a local third cell both as its raw number and as its number plus its own `s` count. For example, neighboring `21 + 19 + 5s = 45` matches the target cell `40 + 5s = 45`; the count may come from an operand or that target. The popup shows both equations and outlines every count used, preserving the original number/count labels. **One-off visible match** reports the signed difference against the explicitly chosen raw or represented target without changing the formula. **Calculated output only** is a neighboring pair's output without a verified third cell. Result counts count formulas, not independent evidence or lottery likelihood. Automatic per-seed counts remain `1s`, while combined/accumulated counts reflect distinct seeds.

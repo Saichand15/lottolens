@@ -4,8 +4,10 @@ import { computeLaserHits } from '../utils/predictionEngine'
 import { buildTransitionMatrix, buildCoOccurrence, buildGapMap } from '../utils/dataUtils'
 import { analyzePuzzleLShapes } from '../utils/puzzleLShapes'
 import { splitPairDigits, buildTouchDigitOverlap, getCapturePool, rankRepeatCaptures, buildPuzzleBoxes } from '../utils/puzzleCapture'
+import { analyzePuzzleBrain, analyzePuzzleBoxes, buildPuzzleBoxCloseFriends } from '../utils/puzzleBrain'
 import LaserLayer from '../components/LaserLayer'
 import PuzzleCompare from '../components/PuzzleCompare'
+import PuzzleBrainEvidence from '../components/PuzzleBrainEvidence'
 import './HotGrid.css'
 
 const WINDOW_OPTIONS = [20, 50, 100, 200, 'ALL']
@@ -13,6 +15,14 @@ const MAXN    = 45
 const CELL_W  = 18
 const CELL_H  = 20
 const LABEL_W = 140
+const BRAIN_DEFAULT_TUNING = {
+  self: 2.4,
+  digitSum: 2.0,
+  inverse: 1.8,
+  neighbor: 2.2,
+  repeat: 2.5,
+  targetBoost: 1.6,
+}
 
 function uniqSorted(nums) {
   return [...new Set(nums)].sort((a, b) => a - b)
@@ -203,6 +213,130 @@ function calcPairRecipe(aRaw, bRaw, maxNum = MAXN) {
     }))
 }
 
+function sumDigits(n) {
+  return String(Math.abs(Math.trunc(Number(n) || 0)))
+    .split('')
+    .reduce((acc, ch) => acc + Number(ch), 0)
+}
+
+function reverseDigits(n) {
+  const reversed = Number(String(Math.abs(Math.trunc(Number(n) || 0))).split('').reverse().join(''))
+  return Number.isFinite(reversed) ? reversed : null
+}
+
+function normalizeCandidate(n, maxNum = MAXN) {
+  const value = Math.abs(Math.trunc(Number(n)))
+  if (!Number.isFinite(value) || value < 1) return null
+  if (value <= maxNum) return value
+  const folded = sumDigits(value)
+  return folded >= 1 && folded <= maxNum ? folded : null
+}
+
+function buildHotGridAiBrain(boxes = [], maxNum = MAXN, tuning = BRAIN_DEFAULT_TUNING, targetNumbers = []) {
+  if (!boxes.length) return []
+
+  const weights = {
+    self: Number(tuning?.self) || BRAIN_DEFAULT_TUNING.self,
+    digitSum: Number(tuning?.digitSum) || BRAIN_DEFAULT_TUNING.digitSum,
+    inverse: Number(tuning?.inverse) || BRAIN_DEFAULT_TUNING.inverse,
+    neighbor: Number(tuning?.neighbor) || BRAIN_DEFAULT_TUNING.neighbor,
+    repeat: Number(tuning?.repeat) || BRAIN_DEFAULT_TUNING.repeat,
+    targetBoost: Number(tuning?.targetBoost) || BRAIN_DEFAULT_TUNING.targetBoost,
+  }
+  const targetSet = new Set((targetNumbers || []).filter(Number.isFinite))
+  const scoreMap = new Map()
+  const baseCount = {}
+
+  const add = (n, points, reason, seed = null, part = 'misc') => {
+    const normalized = normalizeCandidate(n, maxNum)
+    if (!normalized) return
+    let row = scoreMap.get(normalized)
+    if (!row) {
+      row = { number: normalized, score: 0, reasons: [], seeds: new Set(), parts: {} }
+      scoreMap.set(normalized, row)
+    }
+    row.score += points
+    row.parts[part] = (row.parts[part] || 0) + points
+    if (seed != null) row.seeds.add(seed)
+    if (reason && row.reasons.length < 8 && !row.reasons.includes(reason)) row.reasons.push(reason)
+  }
+
+  boxes.forEach(box => {
+    ;(box.values || []).forEach(item => {
+      if (!Number.isFinite(item?.n)) return
+      baseCount[item.n] = (baseCount[item.n] || 0) + 1
+    })
+  })
+
+  boxes.forEach(box => {
+    const cells = (box.values || []).map(item => item.n).filter(Number.isFinite)
+    const cols = 6
+    const seed = box.seed
+
+    cells.forEach(n => {
+      add(n, weights.self, `${n} stays ${n}`, seed, 'self')
+      const folded = sumDigits(n)
+      add(folded, weights.digitSum, `${n} -> ${folded} (digit sum)`, seed, 'digitSum')
+      const reversed = reverseDigits(n)
+      if (reversed != null && reversed !== n) add(reversed, weights.inverse, `${n} -> ${reversed} (inverse)`, seed, 'inverse')
+    })
+
+    for (let idx = 0; idx < cells.length; idx++) {
+      const r = Math.floor(idx / cols)
+      const c = idx % cols
+      const neighbors = [
+        [r, c + 1],
+        [r + 1, c],
+      ]
+
+      neighbors.forEach(([nr, nc]) => {
+        const nIdx = nr * cols + nc
+        if (nr < 0 || nc < 0 || nIdx >= cells.length) return
+        const a = cells[idx]
+        const b = cells[nIdx]
+        if (!Number.isFinite(a) || !Number.isFinite(b)) return
+
+        const aOnes = Math.abs(a) % 10
+        const bOnes = Math.abs(b) % 10
+        const aDigits = sumDigits(a)
+        const bDigits = sumDigits(b)
+        const sumFold = sumDigits(a + b)
+
+        add(sumFold, weights.neighbor * 1.15, `${a}+${b} -> ${sumFold}`, seed, 'neighbor')
+        add(Math.abs(a - b), weights.neighbor * 0.75, `|${a}-${b}|`, seed, 'neighbor')
+        add(a + bOnes, weights.neighbor * 0.85, `${a}+ones(${b})`, seed, 'neighbor')
+        add(b + aOnes, weights.neighbor * 0.85, `${b}+ones(${a})`, seed, 'neighbor')
+        add(a + bDigits, weights.neighbor, `${a}+digits(${b})`, seed, 'neighbor')
+        add(b + aDigits, weights.neighbor, `${b}+digits(${a})`, seed, 'neighbor')
+      })
+    }
+  })
+
+  Object.entries(baseCount).forEach(([nRaw, count]) => {
+    const n = Number(nRaw)
+    if (!Number.isFinite(n) || count < 2) return
+    add(n, count * weights.repeat, `${n} repeated in ${count} seed boxes`, null, 'repeat')
+    const reversed = reverseDigits(n)
+    if (reversed != null && reversed !== n) add(reversed, count * weights.inverse, `${n} repeat -> inverse ${reversed}`, null, 'inverse')
+  })
+
+  targetSet.forEach(n => {
+    add(n, weights.targetBoost * 5, `target boost for ${n}`, null, 'targetBoost')
+  })
+
+  return [...scoreMap.values()]
+    .map(row => ({
+      number: row.number,
+      score: +row.score.toFixed(2),
+      seedCount: row.seeds.size,
+      reasons: row.reasons,
+      parts: Object.fromEntries(
+        Object.entries(row.parts).map(([k, v]) => [k, +v.toFixed(2)])
+      ),
+    }))
+    .sort((a, b) => b.score - a.score || b.seedCount - a.seedCount || a.number - b.number)
+}
+
 export default function HotGrid() {
   const [allDraws, setAllDraws] = useState([])
   const [loading,  setLoading]  = useState(true)
@@ -216,6 +350,9 @@ export default function HotGrid() {
   const [historyDir, setHistoryDir] = useState('SW')
   const [manualStepInput, setManualStepInput] = useState('')
   const [pairStepInput, setPairStepInput] = useState('24,27')
+  const [brainTargetInput, setBrainTargetInput] = useState('')
+  const [brainObservedInput, setBrainObservedInput] = useState('3,10,14,38,41')
+  const [brainTuning, setBrainTuning] = useState(BRAIN_DEFAULT_TUNING)
   const [repeatCaptureMap, setRepeatCaptureMap] = useState({})
   const [puzzleDraw, setPuzzleDraw] = useState('latest')
   const captureSeenRef = useRef(new Set())
@@ -346,6 +483,26 @@ export default function HotGrid() {
     setPanelOpen(false)
     setManualStepInput('')
     setSelectedPair([])
+  }, [])
+  const setBrainWeight = useCallback((key, value) => {
+    const n = Number(value)
+    if (!Number.isFinite(n)) return
+    setBrainTuning(prev => ({ ...prev, [key]: n }))
+  }, [])
+  const applyBrainPreset = useCallback((preset) => {
+    if (preset === 'digit') {
+      setBrainTuning({ ...BRAIN_DEFAULT_TUNING, digitSum: 3.2, inverse: 2.4, neighbor: 1.8 })
+      return
+    }
+    if (preset === 'neighbor') {
+      setBrainTuning({ ...BRAIN_DEFAULT_TUNING, neighbor: 3.3, repeat: 2.8, self: 1.9 })
+      return
+    }
+    if (preset === 'strict') {
+      setBrainTuning({ ...BRAIN_DEFAULT_TUNING, self: 1.8, digitSum: 2.8, inverse: 2.6, neighbor: 2.5, repeat: 3.0, targetBoost: 1.3 })
+      return
+    }
+    setBrainTuning(BRAIN_DEFAULT_TUNING)
   }, [])
 
   // ── Math tab: arithmetic combinations of beam STEP numbers only ─────────────
@@ -524,9 +681,10 @@ export default function HotGrid() {
   const touchDigitData = useMemo(() => buildTouchDigitOverlap(laserHits, activeDir, allDraws.slice(-5)), [laserHits, activeDir, allDraws])
 
   const showPuzzleOverview = panelOpen && selectedNumber != null && (sideTab === 'puzzles' || sideTab === 'compare')
+  const puzzleDataVisible = panelOpen && selectedNumber != null && (sideTab === 'puzzles' || sideTab === 'compare' || sideTab === 'brain')
   const puzzleDrawNumber = puzzleDraw === 'latest' ? allDraws.length : Number(puzzleDraw)
   const puzzleOverview = useMemo(() => {
-    if (!showPuzzleOverview || !draws.length) return { boxes: [], ranking: [], lShapes: [] }
+    if (!puzzleDataVisible || !draws.length) return { boxes: [], ranking: [], lShapes: [] }
     const colIdx = puzzleDrawNumber - 1 - (allDraws.length - draws.length)
     const recentDraws = allDraws.slice(-5)
     const boxes = buildPuzzleBoxes(draws, colIdx, activeDir, recentDraws)
@@ -543,10 +701,38 @@ export default function HotGrid() {
       .map(item => ({ ...item, avgStrength: item.totalStrength / item.seeds.length }))
       .sort((a, b) => b.seeds.length - a.seeds.length || b.avgStrength - a.avgStrength || a.number - b.number)
     return { boxes, ranking, lShapes: analyzePuzzleLShapes(boxes) }
-  }, [showPuzzleOverview, puzzleDrawNumber, draws, allDraws, activeDir])
+  }, [puzzleDataVisible, puzzleDrawNumber, draws, allDraws, activeDir])
+
+  const brainAiData = useMemo(() => {
+    const targetNumbers = parseStepsInput(brainTargetInput).filter(n => n <= MAXN)
+    const ranked = buildHotGridAiBrain(puzzleOverview.boxes, MAXN, brainTuning, targetNumbers)
+    return {
+      ranked,
+      top5: ranked.slice(0, 5),
+      targetNumbers,
+    }
+  }, [puzzleOverview, brainTuning, brainTargetInput])
+
+  const checkedBrain = useMemo(() => {
+    if (!panelOpen || sideTab !== 'brain' || !allDraws.length) return null
+    return analyzePuzzleBrain(allDraws.slice(0, puzzleDrawNumber), { windowSize: window_, directions: activeDir })
+  }, [panelOpen, sideTab, allDraws, puzzleDrawNumber, window_, activeDir])
+
+  const observedBrain = useMemo(() => {
+    if (!panelOpen || sideTab !== 'brain') return []
+    const targets = parseStepsInput(brainObservedInput).filter(n => n <= MAXN)
+    const evidence = new Map(analyzePuzzleBoxes(puzzleOverview.boxes).map(item => [item.number, item]))
+    return targets.map(number => ({ number, evidence: evidence.get(number) }))
+  }, [panelOpen, sideTab, brainObservedInput, puzzleOverview.boxes])
+
+  const puzzleCloseFriends = useMemo(() => {
+    const seedMap = new Map()
+    buildPuzzleBoxCloseFriends(puzzleOverview.boxes).forEach(seedInfo => seedMap.set(seedInfo.seed, seedInfo.items))
+    return seedMap
+  }, [puzzleOverview.boxes])
 
   useEffect(() => {
-    if (showPuzzleOverview || !selectedNumber || !touchDigitData) return
+    if (puzzleDataVisible || !selectedNumber || !touchDigitData) return
     const captureKey = `${selectedNumber}-${selectedCell?.colIdx ?? 'row'}-${Object.values(activeDir).map(v => (v ? 1 : 0)).join('')}`
     if (captureSeenRef.current.has(captureKey)) return
 
@@ -585,7 +771,7 @@ export default function HotGrid() {
     })
 
     captureSeenRef.current.add(captureKey)
-  }, [showPuzzleOverview, selectedNumber, selectedCell, touchDigitData, activeDir])
+  }, [puzzleDataVisible, selectedNumber, selectedCell, touchDigitData, activeDir])
 
   const repeatCaptureList = useMemo(() => rankRepeatCaptures(Object.values(repeatCaptureMap)), [repeatCaptureMap])
 
@@ -713,6 +899,26 @@ export default function HotGrid() {
                         </div>
                       ))}
                     </div>
+                    <div className="hg-puzzle-friends">
+                      <div className="hg-history-examples-title">Close friends in this seed</div>
+                      {(puzzleCloseFriends.get(box.seed) || []).length ? (
+                        <div className="hg-puzzle-friend-list">
+                          {puzzleCloseFriends.get(box.seed).map(friend => (
+                            <details key={`${box.seed}-${friend.number}`} className="hg-puzzle-friend-card">
+                              <summary>
+                                <span className="hg-capture-num">{friend.number}</span>
+                                <span className="hg-history-note">
+                                  friends: {friend.friends.slice(0, 6).join(', ') || 'none'} · proofs: {friend.proofs.length}
+                                </span>
+                              </summary>
+                              <div className="hg-puzzle-friend-proofs">
+                                {friend.proofs.map((proof, index) => <code key={`${box.seed}-${friend.number}-${index}`}>{proof}</code>)}
+                              </div>
+                            </details>
+                          ))}
+                        </div>
+                      ) : <p className="hg-tab-empty">No close-friend proofs for this seed yet.</p>}
+                    </div>
                     {!box.values.length && <p className="hg-tab-empty">No capture values for this seed.</p>}
                   </article>
                 ))}
@@ -723,7 +929,7 @@ export default function HotGrid() {
   )
 
   return (
-    <div className={`hg-page ${showPuzzleOverview ? 'hg-puzzle-mode' : ''}`}>
+    <div className={`hg-page ${showPuzzleOverview ? 'hg-puzzle-mode' : ''} ${sideTab === 'brain' && panelOpen ? 'hg-brain-mode' : ''}`}>
       <div className="hg-header">
         <div>
           <h1 className="hg-title">Hot Number Grid</h1>
@@ -922,6 +1128,7 @@ export default function HotGrid() {
                   { key: 'history', label: 'Step History' },
                   { key: 'pair', label: 'Digit Calc' },
                   { key: 'ai', label: 'AI Analyzer' },
+                  { key: 'brain', label: 'AI Brain' },
                   { key: 'stats', label: 'Stats' },
                 ].map(t => (
                   <button
@@ -1415,6 +1622,162 @@ export default function HotGrid() {
                     ) : (
                       <div className="hg-tab-empty">
                         Not enough 95%+ history yet. This tab stays conservative instead of pretending it knows the answer.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {sideTab === 'brain' && (
+                <div className="hg-step-history-panel">
+                  <section className="hg-brain-visual">
+                    <div className="hg-brain-visual-header">
+                      <h2>AI Brain: next draw</h2>
+                      {puzzleDrawSelector}
+                    </div>
+                    <p>Suggestions for D{puzzleDrawNumber + 1} from the puzzle as it stood at D{puzzleDrawNumber}. Select a number to see its seed box and calculation.</p>
+                    {checkedBrain?.status === 'no-directions' && <p role="alert">Enable a direction to analyze the puzzle.</p>}
+                    {checkedBrain?.status === 'duplicate-data' && (
+                      <p className="hg-brain-warning" role="alert">
+                        The last {checkedBrain.duplicateTail} draws repeat the preceding block. Rankings below are unvalidated puzzle matches; check the history before relying on them.
+                      </p>
+                    )}
+                    {checkedBrain?.status === 'insufficient-evidence' && (
+                      <p className="hg-brain-warning">The recent test did not establish an advantage. These are unvalidated puzzle matches, not reliable predictions.</p>
+                    )}
+                    {checkedBrain?.status === 'experimental' && (
+                      <p className="hg-brain-warning">Experimental suggestions only; a small backtest cannot establish a predictive advantage.</p>
+                    )}
+                    {checkedBrain && checkedBrain.status !== 'no-directions' && (
+                      <>
+                        <p>Ranking: {checkedBrain.rankingMethod === 'pattern' ? 'neighbor arithmetic' : 'adjacent s-count'} across seed boxes; ties use the smaller number. Counts are not probabilities.</p>
+                        <PuzzleBrainEvidence key={`next-${puzzleDrawNumber}`} items={checkedBrain.ranked.slice(0, 5)} boxes={checkedBrain.boxes} preferredMethod={checkedBrain.rankingMethod}
+                          emptyMessage="No supported puzzle calculations for this draw and these directions." />
+                        <details>
+                          <summary>Recent walk-forward test</summary>
+                          <p>Each draw uses a rule selected from earlier results: {checkedBrain.testHits} hits in {checkedBrain.test.length} draws versus {checkedBrain.testExpected.toFixed(2)} expected by chance. This is a small sample and does not guarantee future results.</p>
+                          {checkedBrain.test.map(row => (
+                            <div key={`checked-test-${row.drawNum}`}>
+                              D{row.drawNum}: {row.method}, picks [{row.picks.join(', ')}], actual [{row.actual.join(', ')}], hits [{row.hits.join(', ')}].
+                              {row.missed?.length ? ` Miss notes: ${row.missed.map(miss => `${miss.number}${miss.rank ? ` (rank ${miss.rank})` : ''} - ${miss.reason}`).join(' | ')}` : ''}
+                            </div>
+                          ))}
+                        </details>
+                      </>
+                    )}
+                  </section>
+                  <section className="hg-brain-visual">
+                    <h2>Inspect an observed result</h2>
+                    <label className="hg-brain-observed-label">
+                      Numbers to inspect
+                      <input value={brainObservedInput} onChange={event => setBrainObservedInput(event.target.value)} placeholder="3,10,14,38,41" />
+                    </label>
+                    <p>These numbers only select explanations; they do not change suggestions. “Neighbor formula (derived)” means valid puzzle arithmetic even if no nearby target cell equals that value.</p>
+                    <PuzzleBrainEvidence key={`observed-${puzzleDrawNumber}`} items={observedBrain.map(({ number, evidence }) => ({ ...evidence, number }))}
+                      boxes={puzzleOverview.boxes} emptyMessage="Enter numbers to inspect." />
+                  </section>
+                  <div className="hg-history-card">
+                    <div className="hg-history-card-title">Manual rule explorer (not validated)</div>
+                    <div className="hg-history-note">
+                      Rules used: number as itself, digit-sum form (ex: 12 → 3), inverse form (ex: 14 ↔ 41),
+                      and beside/up-down pair transforms (sum-fold, +ones, +digit-sum, difference).
+                    </div>
+                    <div className="hg-history-note" style={{ marginTop: 6 }}>
+                      Draw source: D{puzzleDrawNumber} from current window ({draws.length} draws), using the 5 seed boxes.
+                    </div>
+                    <div className="hg-brain-controls">
+                      <div className="hg-brain-preset-row">
+                        {[
+                          { key: 'balanced', label: 'Balanced' },
+                          { key: 'digit', label: 'Digit + Inverse' },
+                          { key: 'neighbor', label: 'Beside heavy' },
+                          { key: 'strict', label: 'Strong repeat' },
+                        ].map(preset => (
+                          <button key={preset.key} className="hg-brain-preset-btn" onClick={() => applyBrainPreset(preset.key)}>
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <label className="hg-brain-target-label">
+                        Target numbers (optional)
+                        <input
+                          className="hg-history-input"
+                          value={brainTargetInput}
+                          onChange={event => setBrainTargetInput(event.target.value)}
+                          placeholder="ex: 3,10,14,38,41"
+                        />
+                      </label>
+
+                      <div className="hg-brain-weight-grid">
+                        {[
+                          { key: 'self', label: 'Self' },
+                          { key: 'digitSum', label: 'Digit-sum' },
+                          { key: 'inverse', label: 'Inverse' },
+                          { key: 'neighbor', label: 'Beside/up/down' },
+                          { key: 'repeat', label: 'Repeat in seeds' },
+                          { key: 'targetBoost', label: 'Target boost' },
+                        ].map(item => (
+                          <label key={item.key} className="hg-brain-weight-item">
+                            <span>{item.label}</span>
+                            <input
+                              type="range"
+                              min="0"
+                              max="5"
+                              step="0.1"
+                              value={brainTuning[item.key]}
+                              onChange={event => setBrainWeight(item.key, event.target.value)}
+                            />
+                            <strong>{brainTuning[item.key].toFixed(1)}</strong>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+
+                    {brainAiData.top5.length > 0 ? (
+                      <>
+                        <div className="hg-brain-top5">
+                          {brainAiData.top5.map((item, idx) => (
+                            <button
+                              key={`brain-top-${item.number}`}
+                              className="hg-brain-pick"
+                              onClick={() => handleRowClick(item.number)}
+                              title={item.reasons.join(' | ')}
+                            >
+                              <span className="hg-brain-rank">#{idx + 1}</span>
+                              <span className="hg-brain-num">{item.number}</span>
+                              <span className="hg-brain-meta">{item.seedCount} seeds · score {item.score}</span>
+                            </button>
+                          ))}
+                        </div>
+                        <div className="hg-history-note">
+                          Active targets: {brainAiData.targetNumbers.length ? brainAiData.targetNumbers.join(', ') : 'none'}
+                        </div>
+
+                        <div className="hg-history-examples-title">Top rule hits</div>
+                        <div className="hg-capture-list">
+                          {brainAiData.ranked.slice(0, 16).map(item => (
+                            <button
+                              key={`brain-${item.number}`}
+                              className="hg-capture-item"
+                              onClick={() => handleRowClick(item.number)}
+                            >
+                              <span className="hg-capture-num">{item.number}</span>
+                              <span className="hg-capture-meta">{item.seedCount} seeds · score {item.score}</span>
+                              <span className="hg-capture-meta">
+                                self {item.parts?.self || 0} · digit {item.parts?.digitSum || 0} · inverse {item.parts?.inverse || 0}
+                              </span>
+                              <span className="hg-capture-meta">
+                                beside {item.parts?.neighbor || 0} · repeat {item.parts?.repeat || 0} · target {item.parts?.targetBoost || 0}
+                              </span>
+                              <span className="hg-capture-formula">{item.reasons.slice(0, 2).join(' | ')}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="hg-tab-empty">
+                        Open this tab after selecting a number so the seed boxes can be generated.
                       </div>
                     )}
                   </div>

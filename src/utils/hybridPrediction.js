@@ -158,6 +158,64 @@ export function getHybridLearningSummary() {
   }
 }
 
+export function buildRecentTestTuning(drawsInput, { lastN = 10, topK = 20, maxNum = MAX_DEFAULT } = {}) {
+  const draws = (drawsInput || []).map(normalizeDraw).filter(d => d.length)
+  if (draws.length < 12) return { adjustments: {}, records: [], averageHits: 0, topK }
+
+  const start = Math.max(1, draws.length - lastN)
+  const records = []
+  const adjustments = {}
+
+  for (let i = start; i < draws.length; i++) {
+    const pred = computeHybridPrediction(draws.slice(0, i), { maxNum, enableRecentTuning: false })
+    if (!pred) continue
+
+    const top = pred.results.slice(0, topK).map(r => r.number)
+    const actual = draws[i]
+    const actualSet = new Set(actual)
+    const topSet = new Set(top)
+    const exact = actual.filter(n => topSet.has(n))
+
+    top.forEach((n, rank) => {
+      if (actualSet.has(n)) {
+        adjustments[n] = (adjustments[n] || 0) + Math.max(0.8, 4.5 - rank * 0.18)
+      } else {
+        const nearest = actual.some(a => Math.abs(a - n) === 1)
+        const distance2 = actual.some(a => Math.abs(a - n) === 2)
+        adjustments[n] = (adjustments[n] || 0) - (nearest ? 0.35 : distance2 ? 0.18 : 0.08)
+      }
+    })
+
+    actual.forEach((n, idx) => {
+      const rank = top.indexOf(n)
+      if (rank >= 0) return
+      const nearestRanked = top.some(t => Math.abs(t - n) === 1)
+      adjustments[n] = (adjustments[n] || 0) + (nearestRanked ? 2.2 : 1.5 - idx * 0.08)
+    })
+
+    records.push({
+      drawNum: i + 1,
+      actual,
+      top,
+      exact,
+      misses: actual.filter(n => !topSet.has(n)),
+      hitCount: exact.length,
+    })
+  }
+
+  const clamped = Object.entries(adjustments).reduce((acc, [n, value]) => {
+    acc[n] = Math.max(-6, Math.min(10, +value.toFixed(2)))
+    return acc
+  }, {})
+
+  return {
+    adjustments: clamped,
+    records,
+    averageHits: records.length ? +(records.reduce((sum, r) => sum + r.hitCount, 0) / records.length).toFixed(2) : 0,
+    topK,
+  }
+}
+
 function beamHits(slice, ci, seed, maxNum) {
   const hits = new Set()
   for (const { dc, dr } of Object.values(BP_DIRS)) {
@@ -513,7 +571,7 @@ function shapeReplayScore(history, seeds, maxNum) {
   return score
 }
 
-export function computeHybridPrediction(drawsInput, { maxNum = MAX_DEFAULT, excludeSeeds = false } = {}) {
+export function computeHybridPrediction(drawsInput, { maxNum = MAX_DEFAULT, excludeSeeds = false, enableRecentTuning = false } = {}) {
   const draws = (drawsInput || []).map(normalizeDraw).filter(d => d.length)
   if (draws.length < 2) return null
 
@@ -677,6 +735,13 @@ export function computeHybridPrediction(drawsInput, { maxNum = MAX_DEFAULT, excl
     addScore(score, +n, pts, 'learned-feedback', maxNum)
   })
 
+  const recentTest = enableRecentTuning
+    ? buildRecentTestTuning(history, { lastN: 10, topK: 20, maxNum })
+    : { adjustments: {}, records: [], averageHits: 0, topK: 20 }
+  Object.entries(recentTest.adjustments).forEach(([n, pts]) => {
+    addScore(score, +n, pts, 'recent10-test', maxNum)
+  })
+
   const seedSet = new Set(seeds)
   const raw = ranked(score).filter(r => !excludeSeeds || !seedSet.has(r.n))
   const maxPts = raw[0]?.pts || 1
@@ -705,7 +770,14 @@ export function computeHybridPrediction(drawsInput, { maxNum = MAX_DEFAULT, excl
     }
   })
 
-  return { results, seeds, nextDrawNum: history.length + 1, drawNum: history.length, generatedAt: new Date().toISOString() }
+  return {
+    results,
+    seeds,
+    nextDrawNum: history.length + 1,
+    drawNum: history.length,
+    recentTest,
+    generatedAt: new Date().toISOString()
+  }
 }
 
 export function backtestHybridPrediction(drawsInput, { lastN = 20, topK = 15, maxNum = MAX_DEFAULT } = {}) {

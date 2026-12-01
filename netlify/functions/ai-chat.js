@@ -34,7 +34,7 @@ export const handler = async (event) => {
   }
 
   // ── Block oversized payloads (bot abuse / accidental large requests) ───────
-  const MAX_BODY = 8000  // 8KB — plenty for a chat message + context summary
+  const MAX_BODY = 12000
   if (event.body && event.body.length > MAX_BODY) {
     return { statusCode: 413, headers: corsHeaders, body: JSON.stringify({ error: 'Payload too large' }) }
   }
@@ -62,7 +62,7 @@ export const handler = async (event) => {
 
   // ── Cap message + context size to control OpenAI token spend ──────────────
   const safeMessage = String(message).slice(0, 500)
-  const safeContext = String(context || '').slice(0, 1500)
+  const safeContext = String(context || '').slice(0, 6000)
 
   const systemPrompt = `You are an expert lottery number analyst called "LottoLens AI". You have deep knowledge of these statistical methods:
 
@@ -75,6 +75,9 @@ export const handler = async (event) => {
 4. RECENT WINDOW (W50): Same transition analysis but only last 50 draws — captures current hot streaks.
 
 5. GAP SCORE: Numbers not seen for many draws are "overdue" and get a bonus.
+
+6. RECENT-10 TEST TUNING: Retroactively test the prior 10 draws and apply number-level
+   AI-learning adjustments. Never rewrite seeds, actual puzzle numbers, or current draw results.
 
 You always have access to the full prediction context below. Be specific, cite numbers and scores. Keep responses concise (max 200 words) but insightful. Use emojis for clarity.
 
