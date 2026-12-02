@@ -122,11 +122,21 @@
 .hg-follows-block { background:#111122;border-radius:6px;padding:7px 10px;margin-bottom:7px; }
 
 /* ── Tabs ── */
-.hg-tabs { display:flex;gap:2px;border-bottom:1px solid #1a1a2e;margin-bottom:8px;padding-bottom:0; }
+.hg-tabs {
+  display:flex;
+  flex-wrap:nowrap;
+  gap:2px;
+  border-bottom:1px solid #1a1a2e;
+  margin-bottom:8px;
+  padding-bottom:0;
+  overflow-x:auto;
+  overflow-y:hidden;
+  scrollbar-width:thin;
+}
 .hg-tab {
-  flex:1;padding:5px 4px;border:none;border-bottom:2px solid transparent;
+  flex:0 0 auto;padding:5px 8px;border:none;border-bottom:2px solid transparent;
   background:none;color:#666;font-size:11px;font-weight:600;cursor:pointer;
-  border-radius:4px 4px 0 0;transition:all .15s;
+  white-space:nowrap;border-radius:4px 4px 0 0;transition:all .15s;
 }
 .hg-tab:hover { color:#aaa; }
 .hg-tab.active { color:#f5a623;border-bottom-color:#f5a623;background:rgba(245,166,35,.06); }
@@ -574,10 +584,30 @@
 .hg-brain-warning { padding:10px; border-left:4px solid #b45309; background:#fffbeb; color:#78350f; }
 .hg-brain-visual details { margin-top:12px; }
 .hg-brain-visual summary { cursor:pointer; font-weight:700; }
+.hg-neighbor-check {
+  box-sizing:border-box; padding:16px; border:1px solid #cbd5e1; border-radius:8px;
+  background:#fff; color:#172033; font-size:15px; line-height:1.55; text-align:left;
+}
+.hg-neighbor-check h3 { margin:0 0 8px; color:#172033; font-size:17px; }
+.hg-neighbor-check p { margin:8px 0; max-width:76ch; }
+.hg-neighbor-check label { display:block; margin:14px 0; }
+.hg-neighbor-check input { box-sizing:border-box; max-width:100%; padding:5px 8px; border:1px solid #64748b; border-radius:4px; background:#fff; color:#172033; font:inherit; }
+.hg-neighbor-check input::placeholder { color:#475569; opacity:1; }
+.hg-neighbor-check details { margin-top:10px; border-top:1px solid #cbd5e1; }
+.hg-neighbor-check summary { padding:6px 0; color:#174475; font-weight:600; cursor:pointer; }
+.hg-neighbor-check :focus-visible { outline:2px solid #174475; outline-offset:2px; }
 .hg-puzzle-overview { padding:0 16px 16px; }
 .hg-puzzle-overview .hg-history-card,
 .hg-puzzle-overview .hg-history-input,
 .hg-puzzle-overview .hg-capture-pill { background:#fff;border-color:#cbd5e1;color:#1a1a1a; }
+.hg-puzzle-focus-row { margin:8px 0 10px; }
+.hg-puzzle-focus-toggle { display:inline-flex; align-items:center; gap:8px; font-size:12px; color:#334155; font-weight:600; }
+.hg-puzzle-focus-list { display:flex; flex-direction:column; gap:6px; margin-top:8px; }
+.hg-puzzle-focus-item {
+  display:flex; flex-direction:column; align-items:flex-start; gap:4px;
+  border:1px solid #dbe3ee; border-radius:8px; background:#f8fafc; padding:8px; cursor:pointer; text-align:left;
+}
+.hg-puzzle-focus-item code { white-space:normal; word-break:break-word; font-size:11px; }
 .hg-puzzle-overview .hg-history-input:focus { border-color:#4fa3ff; }
 .hg-puzzle-overview .hg-history-card-title,
 .hg-puzzle-overview .hg-history-examples-title { color:#334155; }

@@ -12,8 +12,13 @@ function Proof({ item, boxes, preferredMethod }) {
       operands: [(match.row - 1) * 6 + match.column - 1],
       target: (match.targetRow - 1) * 6 + match.targetColumn - 1, kind: 'Adjacent s-count',
     }))
+  const chains = (item.chainMatches || []).map(match => ({
+      seed: match.seed, formula: match.formula, targetFormula: match.targetFormula,
+      operands: [match.base.index, match.anchor.index], target: match.target.index, kind: 'Carry chain',
+    }))
   const matches = [
     ...(preferredMethod === 'seed-step' ? [...steps, ...patterns] : [...patterns, ...steps]),
+    ...chains,
     ...(item.derivedMatches || []).map(match => ({
       seed: match.seed, formula: match.formula, targetFormula: null,
       operands: [match.left.index, match.right.index], target: null, kind: 'Neighbor formula (derived)',
@@ -76,7 +81,7 @@ export default function PuzzleBrainEvidence({ items, boxes, emptyMessage, prefer
           <button key={item.number} type="button" className={`pbe-number ${active.number === item.number ? 'pbe-number-active' : ''}`}
             aria-pressed={active.number === item.number} onClick={() => setNumber(item.number)}>
             <strong>{item.number}</strong>
-            <span>{item.patternSeeds || 0} neighbor / {item.derivedSeeds || 0} derived / {item.stepSeeds || 0} s-count</span>
+            <span>{item.patternSeeds || 0} neighbor / {item.chainSeeds || 0} chain / {item.derivedSeeds || 0} derived / {item.stepSeeds || 0} s-count</span>
           </button>
         ))}
       </div>

@@ -186,15 +186,47 @@ The most powerful page. Displays the full draw history as a **2D matrix**:
 - Click any number → shows FriendshipPanel with 5 tabs
 - LaserLayer SVG overlay shows beam paths
 
-Hot Grid's AI Brain explains observed numbers using the displayed puzzle boxes, cell s counts
+LottoLens Puzzle and AI Brain open with an automatic neighbor check. It rebuilds the selected
+draw's grid using only history available then. Each horizontal, vertical or diagonal pair is
+visited once; the cells must independently agree using their value, displayed count step
+(units or tens, units only for 5s), or digit sum. It also checks immediate L shapes: in D720
+seed 2, `reverse(12) + 1` agrees with `(5 + 10) + 7` directly below and beside it.
+The same calculation runs along every rotated or mirrored L, a straight horizontal or vertical I,
+and both corner-to-corner diagonals, in either reading direction. Steps never skip a cell or wrap a row.
+The confirming two cells may also use their plain difference: D720 has `39 - 17 = 22`
+beside the reversed-and-stepped `12` in seed 37 (vertical) and seed 18 (diagonal).
+Four-cell straight lines also qualify when the first value plus the two middle values
+with their displayed tens steps equals the final cell exactly. The shortlist requires an
+exact displayed answer or a three-cell confirmation in two distinct seed boxes. It ranks
+by qualifying boxes, then total supporting boxes, never by repeated paths within one box.
+Ties crossing the five-pick cutoff are withheld. All other qualifying numbers remain visible
+under “Also supported, below the cutoff,” with expandable evidence even before a result is entered. Recorded or
+manually reported results are compared afterward. Open “How the shortlist works” for its selection rules. Expand a number for coordinates and arithmetic,
+or open the last ten completed checks. “Test the learned ranking” trains a local sigmoid neuron
+on 40 prior puzzle/result pairs using seed coverage by proof type, not number identities.
+Weights stay fixed during the next ten checks. Suggestions require two qualifying boxes, a
+score above the chance reference, and a held-out hit rate above both chance and the existing
+shortlist. Repeated outcomes in the 50-draw window disable it. This small test is experimental,
+not evidence that lottery results can be predicted. The mathematical shortlist stays unchanged.
+
+Hot Grid's AI Brain also explains observed numbers using the displayed puzzle boxes, cell s counts
+and arithmetic evidence. MegaLens and PowerLens share the Puzzle, Compare and AI Brain views,
+including the automatic neighbor check, ten-draw history and optional learned ranking. Select
+a numbered Hot Grid cell to select its draw for All Puzzle Values and Compare. Compare opens
+on the clicked seed. Both tabs include a Draw selector covering the full history, and their
+automatic seed boxes use only data available through the selected draw. Only the five white balls are used as puzzle seeds; the
+Mega Ball and Powerball are excluded. The learned ranking uses the game's own capture engine
+and chance reference (5/70 for Mega Millions, 5/69 for Powerball).
+
+The displayed count steps are
 (1/10, 2/20, 3/30, 4/40, or 5), digit sums, inverses, and neighboring arithmetic with coordinates.
 Its separate as-of check selects among puzzle rules on earlier draws and reports a 10-draw
 walk-forward check against the equal-size random expectation. Repeated consecutive history blocks
 are flagged; unvalidated suggestions remain visible with a warning and use neighbor arithmetic
 rather than a rule tuned on the duplicated history. Arithmetic matches and small backtests do not establish
-predictive power. The explanation uses the visible historical puzzle view, which may contain later
-data; suggestions and the as-of test do not. Click a suggested or observed number, then select a
-seed and calculation to see the participating puzzle cells. Puzzle values and the historical puzzle view are unchanged.
+predictive power. The historical puzzle view, suggestions and as-of test use only data available
+through the selected draw. Click a suggested or observed number, then select a
+seed and calculation to see the participating puzzle cells.
 
 ### 5.4 PredictPage (`/predict`)
 Runs `computeFullPrediction()` and displays ranked candidates:
@@ -252,7 +284,7 @@ Form to submit new draw result:
 - Run comparison checks with `node --test scripts/puzzle-compare.test.mjs scripts/puzzle-l-shapes.test.mjs`.
 - Open the Lotto analysis panel by selecting a grid number or gold cell. **All Puzzle Values** is the panel tab immediately beside **Repeat Capture**; it automatically shows every seed box without inspecting each cell.
 - The panel expands to the full width for this tab, keeping the same tab row visible. Select **Repeat Capture**, **Touch**, or another panel tab to return to the grid layout.
-- Defaults to the latest draw; use the **Draw** selector for any earlier draw in the current window. Choose **ALL** to access the full history. Changing the window resets the selector to Latest.
+- Click a numbered grid cell to select its draw. Compare opens on that seed. The **Draw** selector lists the full history, and changing the window preserves the selected draw.
 - Shows each seed's touched numbers and the same top 20 calculation values used by Repeat Capture (exact matches when available, otherwise common values).
 - Each seed box uses Repeat Capture's ranking and six-column number-cell layout, including the `1s` count labels. Its number positions match a fresh capture of that same seed cell with the same draw window and directions; manual captures accumulated across multiple cells can have a different ranking.
 - The combined ranking counts distinct seed boxes, with average calculation strength breaking ties. Values found in at least two boxes are outlined, and their seed numbers are listed.
@@ -261,7 +293,7 @@ Form to submit new draw result:
 - Run the focused L-shape checks with `node --test scripts/puzzle-l-shapes.test.mjs`.
 - Run `node scripts/backtest-puzzle-l-shapes.mjs` for a next-draw audit of the latest 200 eligible transitions. Unlike the retrospective Draw selector, this test truncates the entire history before each target draw, including the 100-draw beam window and last-five filter. It uses the same capture/ranking/L-shape helpers as the UI and reports top-5, top-10, all-Strong, and frequency-top-5 hits alongside the fair 5/45 chance expectation.
 - Backtest options: `--file <history.json>`, `--end <last-target-draw>`, `--count <transitions>`, and `--output <report.json>`. Input is a chronological array of five-number arrays. By default, an exactly repeated consecutive tail block is excluded with an explicit warning; the input file is never modified. Reports include every next-draw comparison, misses, and formula evidence.
-- Active direction controls and the grid window apply to all boxes. Historical selections use the current window and the latest five draws, matching manual inspection rather than simulating a historical prediction.
+- Active direction controls and the grid window apply to all boxes. For historical selections, the window and its most recent five draws end at the selected draw.
 - Opening this overview does not add to or clear manual Repeat Capture results.
 - The overview prints with white cards and dark text. Powerball and Mega Millions are unchanged.
 

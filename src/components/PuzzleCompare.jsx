@@ -62,11 +62,11 @@ function ComparisonPopup({ analysis, selection, onClose, label }) {
   )
 }
 
-export default function PuzzleCompare({ grids }) {
-  const [gridId, setGridId] = useState('capture')
+export default function PuzzleCompare({ grids, maxNumber = 45, initialGridId = 'capture' }) {
+  const [gridId, setGridId] = useState(initialGridId)
   const [selection, setSelection] = useState(null)
   const grid = grids.find(item => item.id === gridId) || grids[0]
-  const analysis = useMemo(() => analyzePuzzleComparisons(grid.values), [grid.values])
+  const analysis = useMemo(() => analyzePuzzleComparisons(grid.values, maxNumber), [grid.values, maxNumber])
   useEffect(() => setSelection(null), [grid])
   return (
     <section className="hg-compare-panel" aria-label="Visual puzzle comparisons">
@@ -83,7 +83,7 @@ export default function PuzzleCompare({ grids }) {
         Uses whole numbers or digit sums, addition/subtraction, and optionally adds one operand's s count.
         Main numbers come first, digit sums second, and any calculation using an s count comes last, including when the target uses its count.
         A target cell is checked both as its number and as number + its own s count: 40 with 5s represents 45.
-        Exact and +/-1 matches are separate. Outputs are limited to 1-45; counts are formula counts, not likelihood.
+        Exact and +/-1 matches are separate. Outputs are limited to 1-{maxNumber}; counts are formula counts, not likelihood.
       </p>
       {!analysis.cells.length && <p>No captured values yet. Inspect gold cells in Touch, or choose an automatic grid above.</p>}
       <div className="hg-compare-grid">
@@ -106,7 +106,7 @@ export default function PuzzleCompare({ grids }) {
           </button>
         ))}
       </div>
-      {!!analysis.cells.length && !analysis.results.length && <p>No supported outputs in the 1-45 range.</p>}
+      {!!analysis.cells.length && !analysis.results.length && <p>No supported outputs in the 1-{maxNumber} range.</p>}
       <p className="hg-history-note">Arithmetic references only. A one-off match is not an exact match or a prediction.</p>
       {selection && <ComparisonPopup key={`${selection.kind}:${selection.index ?? selection.number}`} analysis={analysis} selection={selection} label={grid.label} onClose={() => setSelection(null)} />}
     </section>

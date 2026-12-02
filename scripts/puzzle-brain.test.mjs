@@ -1,10 +1,111 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
-import { analyzePuzzleBrain, analyzePuzzleBoxes, buildPuzzleBoxCloseFriends, findCountCalculations, findDerivedNeighborMatches, findPuzzlePatternMatches, findSeedStepMatches, rankPatternEvidence } from '../src/utils/puzzleBrain.js'
+import { scanAsOfDraw, scanNeighborAgreement } from '../src/utils/neighborAgreement.js'
+import { evaluateProofLearner } from '../src/utils/puzzleProofLearner.js'
+import { analyzePuzzleBrain, analyzePuzzleBoxes, buildPuzzleBoxCloseFriends, findCarryChainMatches, findCountCalculations, findDerivedNeighborMatches, findPuzzlePatternMatches, findSeedStepMatches, rankPatternEvidence } from '../src/utils/puzzleBrain.js'
 
 const box = (seed, values) => ({ seed, values: values.map(n => ({ n, seedCount: 1 })) })
 const directions = { NE: true, NW: true, SE: true, SW: true }
+
+test('MegaLens as-of scan uses its configured boxes and admits 70 but not 71', () => {
+  const history = [[1,2,3,69,70], [2,3,4,5,6]]
+  const buildBoxes = (window, index, active, recent) => {
+    assert.deepEqual(window, history.slice(0, 1))
+    assert.deepEqual(recent, window)
+    assert.equal(index, 0)
+    assert.equal(active, directions)
+    return [box(1, [69,70,71]), box(2, [70,69])]
+  }
+  const scan = scanAsOfDraw(history, 1, 100, directions, { buildBoxes, maxNumber: 70 })
+  assert.ok(scan.eligible.some(p => p.number === 70))
+  assert.ok(scan.ranked.every(p => p.number <= 70))
+})
+
+test('learned suggestions are as-of, proof-gated, and withheld on repeated outcomes', async () => {
+  const draws = JSON.parse(await readFile(new URL('../public/all_draws.json', import.meta.url), 'utf8')).slice(0, 100)
+  const result = evaluateProofLearner(draws, 100, 100, directions)
+  assert.ok(result.count > 0)
+  assert.deepEqual(evaluateProofLearner([...draws, [3,11,22,31,39]], 100, 100, directions), result)
+  const eligible = scanAsOfDraw(draws, 100, 100, directions).eligible
+  assert.ok(result.picks.every(n => eligible.some(row => row.number === n)))
+  const repeat = evaluateProofLearner([...draws, draws[99]], 101, 100, directions)
+  assert.match(repeat.status, /Repeated outcomes/)
+  assert.deepEqual(repeat.picks, [])
+})
+
+test('D720 touching pairs separate shortlist hits from explanations and unsupported results', () => {
+  const rows = [
+    [12,10,18,17,6,14,5,7,4,20,31,30,2,34,37,3,38,43,39,44],
+    [4,3,5,10,6,12,2,30,20,7,17,31,41,14,34,39,38,43,18,37],
+    [5,10,41,4,6,3,7,39,43,12,14,2,38,44,30,37],
+    [10,7,6,12,5,14,4,18,3,17,30,31,37,38,34,39,20,41,2,43],
+    [10,6,7,17,3,12,14,5,20,18,2,4,38,34,37,31,39,30,41,43],
+  ]
+  const boxes = rows.map((row, i) => box([2,18,30,37,44][i], row))
+  const before = structuredClone(boxes)
+  const { ranked, eligible, picks } = scanNeighborAgreement(boxes)
+  for (const n of [22,31,39]) {
+    assert.ok(eligible.some(item => item.number === n))
+    assert.ok(!picks.some(item => item.number === n))
+  }
+  assert.ok(picks.every(item => item.confirmedSeeds.size >= 2))
+  assert.ok(ranked.find(item => item.number === 31).proofs.some(p => p.seed === 2 && p.exact && p.i === 10 && p.j === 11))
+  assert.ok(ranked.find(item => item.number === 39).proofs.some(p => p.seed === 2 && p.i === 0 && p.j === 6 && p.k === 12 && p.last === 18 && p.exact))
+  const proof22 = ranked.find(item => item.number === 22).proofs
+  assert.ok(proof22.some(p => p.seed === 2 && p.i === 0 && p.j === 6 && p.k === 7 &&
+    p.a === 'reverse(12) + 1' && p.b === '(5 + 10) + 7'))
+  for (const [seed, i, j, k, shape] of [[37, 3, 9, 15, 'I'], [18, 5, 10, 15, 'diagonal']]) {
+    assert.ok(proof22.some(p => p.seed === seed && p.i === i && p.j === j && p.k === k &&
+      p.shape === shape && p.a === 'reverse(12) + 1' && p.b === '39 - 17'))
+  }
+  assert.deepEqual(ranked.find(item => item.number === 11).proofs, [{ seed: 2, i: 0, j: 1, a: '12 - 1', b: '10 + 1', exact: false }])
+  assert.deepEqual(boxes, before)
+})
+
+test('derived pairs alone cannot fill empty slots; both qualifying boxes must be distinct', () => {
+  const rows = [box(2, [12,10]), box(18, [12,10])]
+  assert.ok(!scanNeighborAgreement(rows).picks.some(p => p.number === 11))
+  const exact = box(2, [30,31])
+  assert.equal(scanNeighborAgreement([exact, exact]).picks.length, 0)
+  assert.ok(scanNeighborAgreement([exact, box(18, [31,30])]).picks.some(p => p.number === 31))
+  const wrapped = scanNeighborAgreement([box(2, [40,40,40,40,12,5,2,39])])
+  assert.ok(!wrapped.ranked.some(p => p.proofs.some(proof => proof.last != null)))
+})
+
+test('reverse/count L uses displayed counts and cannot wrap the horizontal leg', () => {
+  const make = row => scanNeighborAgreement([box(2, row)]).ranked
+  const matches = rows => rows.find(r => r.number === 22)?.proofs.filter(p => p.k != null) ?? []
+  assert.equal(matches(make([1,1,1,1,1,12,1,1,1,1,1,5,7])).length, 0)
+  const sample = box(2, [12,1,1,1,1,1,5,7])
+  sample.values[6].seedCount = 2
+  assert.equal(matches(scanNeighborAgreement([sample]).ranked).length, 0)
+})
+
+test('12, 5, 7 confirms 22 through every immediate rotation and reading direction', () => {
+  const paths = {
+    L: [[8,14],[8,2],[6,12],[6,0],[13,12],[13,14],[1,0],[1,2]],
+    I: [[7,6],[7,8],[7,1],[7,13]],
+    diagonal: [[7,0],[7,2],[7,12],[7,14]],
+  }
+  for (const [shape, positions] of Object.entries(paths)) for (const [j, k] of positions) {
+    // For straight paths reflect the endpoint across the pivot to find the start.
+    const i = shape === 'L' ? 7 : 2 * j - k
+    const row = Array(18).fill(40)
+    row[i] = 12; row[j] = 5; row[k] = 7
+    const found = scanNeighborAgreement([box(2, row)]).ranked.find(r => r.number === 22)
+    assert.ok(found?.proofs.some(p => p.shape === shape && p.i === i && p.j === j && p.k === k), `${shape}: ${i},${j},${k}`)
+  }
+})
+
+test('neighbor scan cannot use tomorrow’s cells or wrap into the next row', async () => {
+  const draws = JSON.parse(await readFile(new URL('../public/all_draws.json', import.meta.url), 'utf8')).slice(0, 100)
+  const scan = scanAsOfDraw(draws, 100, 50, directions)
+  assert.ok(scan.ranked.length)
+  assert.deepEqual(scanAsOfDraw([...draws, [3,11,22,31,39]], 100, 50, directions), scan)
+  const { ranked } = scanNeighborAgreement([box(1, [1,2,3,4,5,12,10])])
+  assert.ok(!ranked.find(item => item.number === 11)?.proofs.some(p => p.i === 5 && p.j === 6))
+})
 
 test('finds adjacent +/- displayed s-count and tens matches without changing cells', () => {
   const boxes = [
@@ -93,6 +194,14 @@ test('links s-count transforms to nearby target-count forms (38 -> 28 beside 27 
     match.targetFormula === '27 + 1s = 28'))
 })
 
+test('finds carry-chain proof (37 + carry(7) = 44 with nearby 43 + 1s = 44)', () => {
+  const boxes = [{ seed: 10, values: [{ n: 7, seedCount: 1 }, { n: 43, seedCount: 1 }, { n: 12, seedCount: 1 }, { n: 13, seedCount: 1 }, { n: 14, seedCount: 1 }, { n: 15, seedCount: 1 }, { n: 37, seedCount: 1 }] }]
+  const chains = findCarryChainMatches(boxes, { maxNumber: 45 })
+  assert.ok(chains.some(match => match.number === 44 &&
+    match.formula.includes('37 + 7 (carry of 7) = 44') &&
+    match.targetFormula === '43 + 1s = 44'))
+})
+
 test('walk-forward picks cannot see the outcome and duplicated tails use unvalidated puzzle matches', async () => {
   const allDraws = JSON.parse(await readFile(new URL('../public/all_draws.json', import.meta.url), 'utf8'))
   const draws = allDraws.slice(0, 60)
@@ -172,6 +281,62 @@ test('pattern ranking does not heavily crush count-anchored targets outside visi
   assert.ok(ranked[0].score > 15)
 })
 
+test('pattern ranking rewards same-seed multi-proof consensus', () => {
+  const ranked = rankPatternEvidence([
+    {
+      number: 57, patternSeeds: 2, puzzleSeeds: 1, stepSeeds: 0, countSeeds: 1, derivedSeeds: 1,
+      patternMatches: [
+        { seed: 2, formula: '64 - (6 + 1) = 57', targetFormula: '57 = 57' },
+        { seed: 4, formula: '59 - 2 = 57', targetFormula: '57 = 57' },
+      ],
+      derivedMatches: [
+        { seed: 2, formula: '64 - (6 + 1) = 57' },
+      ],
+      countMatches: [
+        { seed: 2, formula: '55 + 2 = 57', targetFormula: '57 = 57' },
+      ],
+      stepMatches: [],
+    },
+    {
+      number: 57, patternSeeds: 2, puzzleSeeds: 1, stepSeeds: 0, countSeeds: 1, derivedSeeds: 1,
+      patternMatches: [
+        { seed: 2, formula: '64 - (6 + 1) = 57', targetFormula: '57 = 57' },
+        { seed: 4, formula: '59 - 2 = 57', targetFormula: '57 = 57' },
+      ],
+      derivedMatches: [],
+      countMatches: [],
+      stepMatches: [],
+    },
+  ])
+  assert.ok(ranked[0].score > ranked[1].score)
+  assert.ok(ranked[0].consensusSeedCount > ranked[1].consensusSeedCount)
+})
+
+test('pattern ranking allows strong chain/bridge candidates even with low pattern seeds', () => {
+  const ranked = rankPatternEvidence([
+    {
+      number: 44,
+      patternSeeds: 0,
+      puzzleSeeds: 0,
+      stepSeeds: 0,
+      countSeeds: 1,
+      derivedSeeds: 0,
+      chainSeeds: 1,
+      patternMatches: [],
+      derivedMatches: [],
+      stepMatches: [],
+      chainMatches: [
+        { seed: 10, formula: '37 + 7 (carry of 7) = 44', targetFormula: '43 + 1s = 44' },
+      ],
+      countMatches: [
+        { seed: 10, formula: '43 + 1 = 44', targetFormula: '43 + 1s = 44' },
+      ],
+    },
+  ])
+  assert.equal(ranked[0].number, 44)
+  assert.ok(ranked[0].score > 0)
+})
+
 test('builds close-friend proofs for numbers inside each seed box', () => {
   const boxes = [
     { seed: 10, values: [{ n: 31, seedCount: 1 }, { n: 7, seedCount: 1 }, { n: 38, seedCount: 1 }, { n: 37, seedCount: 1 }] },
@@ -183,6 +348,19 @@ test('builds close-friend proofs for numbers inside each seed box', () => {
   assert.ok(seed10.items.some(item => item.number === 38 && item.friends.includes(31) && item.friends.includes(7)))
   assert.ok(seed10.items.find(item => item.number === 38).proofs.some(proof => proof.includes('31 + 7 = 38')))
   assert.ok(seed20.items.some(item => item.number === 7 && item.proofs.some(proof => proof.includes('4 + 3 = 7'))))
+})
+
+test('builds close-friend proof for count-bridge outputs not already in captured values', () => {
+  const boxes = [
+    { seed: 58, values: [{ n: 10, seedCount: 3 }, { n: 58, seedCount: 1 }, { n: 61, seedCount: 1 }, { n: 64, seedCount: 1 }] },
+  ]
+  const closeFriends = buildPuzzleBoxCloseFriends(boxes, { perNumberProofs: 4, maxNumbersPerSeed: 200, maxNumber: 69 })
+  const seed58 = closeFriends.find(item => item.seed === 58)
+  const proof13 = seed58.items.find(item => item.number === 13)
+  assert.ok(proof13)
+  assert.ok(proof13.friends.includes(10))
+  assert.ok(proof13.friends.includes(58))
+  assert.ok(proof13.proofs.some(proof => proof.includes('10 + 3 = 13') && proof.includes('(count rule)')))
 })
 
 test('walk-forward rows include miss diagnostics for why numbers were not picked', () => {
@@ -199,4 +377,37 @@ test('walk-forward rows include miss diagnostics for why numbers were not picked
   assert.ok(result.test.length > 0)
   assert.ok(result.test.every(row => Array.isArray(row.missed)))
   assert.ok(result.test.every(row => row.missed.every(miss => typeof miss.reason === 'string' && miss.reason.length > 0)))
+})
+
+test('supports configurable max number for non-lotto games', () => {
+  const draws = [
+    [61, 62, 63, 64, 65],
+    [60, 62, 64, 66, 68],
+    [55, 57, 59, 61, 63],
+    [52, 54, 56, 58, 60],
+    [50, 53, 56, 59, 62],
+    [45, 50, 55, 60, 65],
+    [44, 49, 54, 59, 64],
+    [43, 48, 53, 58, 63],
+    [42, 47, 52, 57, 62],
+    [41, 46, 51, 56, 61],
+    [40, 45, 50, 55, 60],
+  ]
+  const result = analyzePuzzleBrain(draws, { directions, maxNumber: 69, windowSize: 10 })
+  assert.ok(['insufficient-evidence', 'duplicate-data', 'experimental'].includes(result.status))
+})
+
+test('brain ranking keeps immediate-proof candidates ahead of weak random-looking ones', () => {
+  const draws = [
+    [1, 2, 3, 4, 5], [6, 7, 8, 9, 10], [11, 12, 13, 14, 15], [16, 17, 18, 19, 20], [21, 22, 23, 24, 25],
+    [26, 27, 28, 29, 30], [31, 32, 33, 34, 35], [36, 37, 38, 39, 40], [41, 42, 43, 44, 45], [1, 6, 11, 16, 21],
+    [2, 7, 12, 17, 22], [3, 8, 13, 18, 23], [4, 9, 14, 19, 24], [5, 10, 15, 20, 25], [26, 31, 36, 41, 45],
+    [27, 32, 37, 42, 44], [28, 33, 38, 43, 40], [29, 34, 39, 41, 35], [30, 35, 40, 42, 32], [1, 12, 23, 34, 45],
+    [2, 13, 24, 35, 41], [3, 14, 25, 36, 42], [4, 15, 26, 37, 43], [5, 16, 27, 38, 44], [6, 17, 28, 39, 45],
+    [7, 18, 29, 34, 40], [8, 19, 30, 33, 41], [9, 20, 31, 32, 42], [10, 21, 22, 43, 44], [11, 12, 23, 24, 45],
+  ]
+  const result = analyzePuzzleBrain(draws, { directions, windowSize: 20 })
+  assert.ok(result.ranked.length > 0)
+  assert.ok(result.ranked.slice(0, 5).every(item =>
+    (item.directSeedCount || 0) > 0 || (item.stepSeeds || 0) > 0 || (item.chainSeedCount || item.chainSeeds || 0) > 0 || (item.countBridgeSeedCount || 0) > 0))
 })

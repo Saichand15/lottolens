@@ -8,6 +8,7 @@ import { analyzePuzzleBrain, analyzePuzzleBoxes, buildPuzzleBoxCloseFriends } fr
 import LaserLayer from '../components/LaserLayer'
 import PuzzleCompare from '../components/PuzzleCompare'
 import PuzzleBrainEvidence from '../components/PuzzleBrainEvidence'
+import NeighborAgreement from '../components/NeighborAgreement'
 import './HotGrid.css'
 
 const WINDOW_OPTIONS = [20, 50, 100, 200, 'ALL']
@@ -352,6 +353,7 @@ export default function HotGrid() {
   const [pairStepInput, setPairStepInput] = useState('24,27')
   const [brainTargetInput, setBrainTargetInput] = useState('')
   const [brainObservedInput, setBrainObservedInput] = useState('3,10,14,38,41')
+  const [focusOnlyStrong, setFocusOnlyStrong] = useState(true)
   const [brainTuning, setBrainTuning] = useState(BRAIN_DEFAULT_TUNING)
   const [repeatCaptureMap, setRepeatCaptureMap] = useState({})
   const [puzzleDraw, setPuzzleDraw] = useState('latest')
@@ -455,6 +457,7 @@ export default function HotGrid() {
   }, [selectedNumber, allDraws])
 
   const handleCellClick = useCallback((colIdx, rowNum) => {
+    setPuzzleDraw(colIdx === draws.length - 1 ? 'latest' : String(allDraws.length - draws.length + colIdx + 1))
     setSelectedCell({ colIdx, rowNum })
     setSelectedNumber(rowNum)
     setPanelOpen(true)
@@ -463,7 +466,7 @@ export default function HotGrid() {
       if (prev.length >= 2) return [prev[1], rowNum]
       return [...prev, rowNum]
     })
-  }, [])
+  }, [allDraws.length, draws.length])
 
   const handleRowClick  = useCallback((n) => {
     setSelectedNumber(prev => prev === n ? null : n)
@@ -685,9 +688,8 @@ export default function HotGrid() {
   const puzzleDrawNumber = puzzleDraw === 'latest' ? allDraws.length : Number(puzzleDraw)
   const puzzleOverview = useMemo(() => {
     if (!puzzleDataVisible || !draws.length) return { boxes: [], ranking: [], lShapes: [] }
-    const colIdx = puzzleDrawNumber - 1 - (allDraws.length - draws.length)
-    const recentDraws = allDraws.slice(-5)
-    const boxes = buildPuzzleBoxes(draws, colIdx, activeDir, recentDraws)
+    const history = allDraws.slice(window_ === 'ALL' ? 0 : Math.max(0, puzzleDrawNumber - window_), puzzleDrawNumber)
+    const boxes = buildPuzzleBoxes(history, history.length - 1, activeDir, history.slice(-5))
     const totals = new Map()
     boxes.forEach(({ seed, values }) => {
       values.forEach(item => {
@@ -701,7 +703,7 @@ export default function HotGrid() {
       .map(item => ({ ...item, avgStrength: item.totalStrength / item.seeds.length }))
       .sort((a, b) => b.seeds.length - a.seeds.length || b.avgStrength - a.avgStrength || a.number - b.number)
     return { boxes, ranking, lShapes: analyzePuzzleLShapes(boxes) }
-  }, [puzzleDataVisible, puzzleDrawNumber, draws, allDraws, activeDir])
+  }, [puzzleDataVisible, puzzleDrawNumber, draws, allDraws, window_, activeDir])
 
   const brainAiData = useMemo(() => {
     const targetNumbers = parseStepsInput(brainTargetInput).filter(n => n <= MAXN)
@@ -727,9 +729,39 @@ export default function HotGrid() {
 
   const puzzleCloseFriends = useMemo(() => {
     const seedMap = new Map()
-    buildPuzzleBoxCloseFriends(puzzleOverview.boxes).forEach(seedInfo => seedMap.set(seedInfo.seed, seedInfo.items))
+    buildPuzzleBoxCloseFriends(puzzleOverview.boxes, { maxNumbersPerSeed: 30 }).forEach(seedInfo => seedMap.set(seedInfo.seed, seedInfo.items))
     return seedMap
   }, [puzzleOverview.boxes])
+
+  const humanFocusShortlist = useMemo(() => {
+    const strong = new Map()
+    puzzleOverview.boxes.forEach(box => {
+      const friends = puzzleCloseFriends.get(box.seed) || []
+      friends.forEach(item => {
+        const isStrong = item.proofs.length >= 2 || item.friends.length >= 2
+        if (!isStrong) return
+        const entry = strong.get(item.number) || {
+          number: item.number,
+          seeds: new Set(),
+          proofCount: 0,
+          friendCount: 0,
+          sampleProofs: [],
+        }
+        entry.seeds.add(box.seed)
+        entry.proofCount += item.proofs.length
+        entry.friendCount += item.friends.length
+        item.proofs.slice(0, 1).forEach(proof => {
+          const sample = `Seed ${box.seed}: ${proof}`
+          if (!entry.sampleProofs.includes(sample) && entry.sampleProofs.length < 2) entry.sampleProofs.push(sample)
+        })
+        strong.set(item.number, entry)
+      })
+    })
+    return [...strong.values()]
+      .map(item => ({ ...item, seedCount: item.seeds.size, seeds: [...item.seeds].sort((a, b) => a - b) }))
+      .sort((a, b) => b.seedCount - a.seedCount || b.proofCount - a.proofCount || b.friendCount - a.friendCount || a.number - b.number)
+      .slice(0, 10)
+  }, [puzzleOverview.boxes, puzzleCloseFriends])
 
   useEffect(() => {
     if (puzzleDataVisible || !selectedNumber || !touchDigitData) return
@@ -803,30 +835,55 @@ export default function HotGrid() {
               <select className="hg-history-input" value={puzzleDraw} disabled={!draws.length}
                 onChange={event => setPuzzleDraw(event.target.value)}>
                 <option value="latest">Latest{allDraws.length > 0 ? ` - D${allDraws.length}` : ''}</option>
-                {draws.slice(0, -1).map((draw, idx) => {
-                  const number = allDraws.length - draws.length + idx + 1
+                {allDraws.slice(0, -1).map((draw, idx) => {
+                  const number = idx + 1
                   return <option key={number} value={number}>D{number} - {draw.join(', ')}</option>
                 }).reverse()}
               </select>
             </label>
   )
 
+  const neighborCheck = !!allDraws.length && <NeighborAgreement key={puzzleDrawNumber} draws={allDraws}
+    drawNumber={puzzleDrawNumber} windowSize={window_} directions={activeDir} />
   const puzzlePanel = (
         <section className="hg-puzzle-overview" aria-label="All puzzle values">
           <div className="hg-puzzle-toolbar">
             <h2 className="hg-analysis-title">All Puzzle Values {draws.length > 0 && `- D${puzzleDrawNumber}`}</h2>
             {puzzleDrawSelector}
           </div>
+          {neighborCheck}
           <p className="hg-history-note">
-            All seed boxes for one draw, calculated automatically using the active directions and {draws.length}-draw grid window.
-            Choose ALL above to select older draws. Each box uses the same top 20 values as Repeat Capture.
-            Historical selections use the current grid and latest five draws, just like manual inspection; this is not a historical prediction.
+            All seed boxes use only the draws available through D{puzzleDrawNumber}. Choose any earlier draw above.
+            Each box uses the same top 20 capture rule as Repeat Capture.
           </p>
+          <div className="hg-puzzle-focus-row">
+            <label className="hg-puzzle-focus-toggle">
+              <input type="checkbox" checked={focusOnlyStrong} onChange={event => setFocusOnlyStrong(event.target.checked)} />
+              Human focus mode (strong proofs only)
+            </label>
+          </div>
           {!draws.length ? (
             <p className="hg-tab-empty">No draws available.</p>
           ) : (
             <>
               {!Object.values(activeDir).some(Boolean) && <p className="hg-tab-empty">Enable at least one direction above to calculate values.</p>}
+              <details className="hg-history-card">
+                <summary>Other puzzle patterns: human focus shortlist</summary>
+                <p className="hg-history-note">Numbers confirmed by multiple friend proofs, prioritized by seed coverage.</p>
+                {humanFocusShortlist.length ? (
+                  <div className="hg-puzzle-focus-list">
+                    {humanFocusShortlist.map(item => (
+                      <button type="button" key={`focus-${item.number}`} className="hg-puzzle-focus-item" onClick={() => handleRowClick(item.number)}>
+                        <span className="hg-capture-num">{item.number}</span>
+                        <span className="hg-history-note">
+                          {item.seedCount} seeds ({item.seeds.join(', ')}) · {item.proofCount} proofs
+                        </span>
+                        {item.sampleProofs.map(proof => <code key={`${item.number}-${proof}`}>{proof}</code>)}
+                      </button>
+                    ))}
+                  </div>
+                ) : <p className="hg-tab-empty">No strong multi-proof numbers for this draw.</p>}
+              </details>
               <div className="hg-history-card hg-puzzle-ranking">
                 <h3 className="hg-history-card-title">Combined values - most repeated first</h3>
                 <p className="hg-history-note">Counts show distinct seed boxes, not clicks. Outlined values appear in two or more boxes.</p>
@@ -900,24 +957,30 @@ export default function HotGrid() {
                       ))}
                     </div>
                     <div className="hg-puzzle-friends">
-                      <div className="hg-history-examples-title">Close friends in this seed</div>
-                      {(puzzleCloseFriends.get(box.seed) || []).length ? (
-                        <div className="hg-puzzle-friend-list">
-                          {puzzleCloseFriends.get(box.seed).map(friend => (
-                            <details key={`${box.seed}-${friend.number}`} className="hg-puzzle-friend-card">
-                              <summary>
-                                <span className="hg-capture-num">{friend.number}</span>
-                                <span className="hg-history-note">
-                                  friends: {friend.friends.slice(0, 6).join(', ') || 'none'} · proofs: {friend.proofs.length}
-                                </span>
-                              </summary>
-                              <div className="hg-puzzle-friend-proofs">
-                                {friend.proofs.map((proof, index) => <code key={`${box.seed}-${friend.number}-${index}`}>{proof}</code>)}
-                              </div>
-                            </details>
-                          ))}
-                        </div>
-                      ) : <p className="hg-tab-empty">No close-friend proofs for this seed yet.</p>}
+                      <details>
+                        <summary className="hg-history-examples-title">Close friends in this seed</summary>
+                        {(focusOnlyStrong
+                          ? (puzzleCloseFriends.get(box.seed) || []).filter(friend => friend.proofs.length >= 2 || friend.friends.length >= 2)
+                          : (puzzleCloseFriends.get(box.seed) || [])).length ? (
+                          <div className="hg-puzzle-friend-list">
+                            {(focusOnlyStrong
+                              ? (puzzleCloseFriends.get(box.seed) || []).filter(friend => friend.proofs.length >= 2 || friend.friends.length >= 2)
+                              : (puzzleCloseFriends.get(box.seed) || [])).map(friend => (
+                              <details key={`${box.seed}-${friend.number}`} className="hg-puzzle-friend-card">
+                                <summary>
+                                  <span className="hg-capture-num">{friend.number}</span>
+                                  <span className="hg-history-note">
+                                    friends: {friend.friends.slice(0, 6).join(', ') || 'none'} · proofs: {friend.proofs.length}
+                                  </span>
+                                </summary>
+                                <div className="hg-puzzle-friend-proofs">
+                                  {friend.proofs.map((proof, index) => <code key={`${box.seed}-${friend.number}-${index}`}>{proof}</code>)}
+                                </div>
+                              </details>
+                            ))}
+                          </div>
+                        ) : <p className="hg-tab-empty">No close-friend proofs for this seed yet.</p>}
+                      </details>
                     </div>
                     {!box.values.length && <p className="hg-tab-empty">No capture values for this seed.</p>}
                   </article>
@@ -953,7 +1016,7 @@ export default function HotGrid() {
               <button
                 key={opt}
                 className={`hg-wbtn ${window_ === opt ? 'active' : ''}`}
-                onClick={() => { setWindow(opt); setSelectedCell(null); setPuzzleDraw('latest') }}
+                onClick={() => { setWindow(opt); setSelectedCell(null) }}
               >{opt}</button>
             ))}
           </div>
@@ -1148,11 +1211,12 @@ export default function HotGrid() {
                     {puzzleDrawSelector}
                   </div>
                   <p className="hg-history-note">
-                    Automatic grids use the selected draw, active directions, current window and latest five draws, as in All Puzzle Values.
+                    Automatic grids use the selected draw and its history window, as in All Puzzle Values.
                     Accumulated captures keep their session ranking and counts; the Draw selector does not change them.
                   </p>
                   {!Object.values(activeDir).some(Boolean) && <p>Enable a direction to populate automatic grids.</p>}
-                  <PuzzleCompare grids={comparisonGrids} />
+                  <PuzzleCompare key={`${puzzleDrawNumber}-${selectedNumber}`} grids={comparisonGrids}
+                    initialGridId={puzzleOverview.boxes.some(box => box.seed === selectedNumber) ? `seed-${selectedNumber}` : 'combined'} />
                 </section>
               )}
 
@@ -1635,7 +1699,8 @@ export default function HotGrid() {
                       <h2>AI Brain: next draw</h2>
                       {puzzleDrawSelector}
                     </div>
-                    <p>Suggestions for D{puzzleDrawNumber + 1} from the puzzle as it stood at D{puzzleDrawNumber}. Select a number to see its seed box and calculation.</p>
+                    {neighborCheck}
+                    <details><summary>Other experimental rankings and checks</summary>
                     {checkedBrain?.status === 'no-directions' && <p role="alert">Enable a direction to analyze the puzzle.</p>}
                     {checkedBrain?.status === 'duplicate-data' && (
                       <p className="hg-brain-warning" role="alert">
@@ -1665,6 +1730,7 @@ export default function HotGrid() {
                         </details>
                       </>
                     )}
+                    </details>
                   </section>
                   <section className="hg-brain-visual">
                     <h2>Inspect an observed result</h2>
@@ -1683,7 +1749,7 @@ export default function HotGrid() {
                       and beside/up-down pair transforms (sum-fold, +ones, +digit-sum, difference).
                     </div>
                     <div className="hg-history-note" style={{ marginTop: 6 }}>
-                      Draw source: D{puzzleDrawNumber} from current window ({draws.length} draws), using the 5 seed boxes.
+                      Draw source: five seed boxes from the history window ending at D{puzzleDrawNumber}.
                     </div>
                     <div className="hg-brain-controls">
                       <div className="hg-brain-preset-row">
