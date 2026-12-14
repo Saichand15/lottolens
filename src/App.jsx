@@ -47,23 +47,37 @@ function PublicLoginOnly({ session, loading, children }) {
   return children
 }
 
-export default function App() {
+function AppRoutes() {
   const [session, setSession] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
+  const location = useLocation()
+  const isMatrixRoute = location.pathname.includes('/matrix')
 
   useEffect(() => {
     let active = true
 
-    supabase.auth.getSession().then(({ data }) => {
-      if (active) {
-        setSession(data.session ?? null)
-        setAuthLoading(false)
-      }
-    })
+    supabase.auth.getSession()
+      .then(({ data }) => {
+        if (active) {
+          setSession(data.session ?? null)
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setSession(null)
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setAuthLoading(false)
+        }
+      })
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession ?? null)
-      setAuthLoading(false)
+      if (active) {
+        setSession(nextSession ?? null)
+        setAuthLoading(false)
+      }
     })
 
     return () => {
@@ -72,10 +86,21 @@ export default function App() {
     }
   }, [])
 
+  if (authLoading) {
+    return (
+      <>
+        <Navbar user={null} />
+        <main className="app-main app-main-loading">
+          <div className="app-loading">Loading LottoLens…</div>
+        </main>
+      </>
+    )
+  }
+
   return (
-    <BrowserRouter>
+    <>
       <Navbar user={session?.user ?? null} />
-      <main className="app-main">
+      <main className={`app-main ${isMatrixRoute ? 'app-main--matrix' : ''}`}>
         <Routes>
           <Route path="/login"  element={<PublicLoginOnly session={session} loading={authLoading}><LoginPage session={session} /></PublicLoginOnly>} />
           <Route element={<RequireAuth session={session} loading={authLoading} />}>
@@ -116,6 +141,14 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
+    </>
+  )
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AppRoutes />
     </BrowserRouter>
   )
 }

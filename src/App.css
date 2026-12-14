@@ -29,13 +29,26 @@ body {
 }
 
 /* Matrix page gets no padding so grid fills edge-to-edge */
-.app-main:has(.matrix-page) {
+.app-main.app-main--matrix {
   padding: 0;
 }
 
 /* Other pages get comfortable padding */
-.app-main:not(:has(.matrix-page)) {
+.app-main:not(.app-main--matrix) {
   padding: 20px;
+}
+
+.app-main.app-main-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.app-loading {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-muted);
 }
 
 /* ─────────────────────────────────────────────────────────────────────────── */
