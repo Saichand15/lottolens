@@ -220,6 +220,10 @@ and chance reference (5/70 for Mega Millions, 5/69 for Powerball).
 
 The displayed count steps are
 (1/10, 2/20, 3/30, 4/40, or 5), digit sums, inverses, and neighboring arithmetic with coordinates.
+AI Brain pattern mode also includes a triad bridge: two nearby cells combine (+/-) to a value that
+matches a third nearby cell after a ±10 or ±s displayed-count transform (including diagonal adjacency).
+It also checks seed order bridges: box 1 uses ±1/±10, box 2 uses ±2/±20, … box 5 uses ±5.
+Candidates are kept only when at least two nearby cells independently confirm the same output value.
 Its separate as-of check selects among puzzle rules on earlier draws and reports a 10-draw
 walk-forward check against the equal-size random expectation. Repeated consecutive history blocks
 are flagged; unvalidated suggestions remain visible with a warning and use neighbor arithmetic
@@ -227,6 +231,8 @@ rather than a rule tuned on the duplicated history. Arithmetic matches and small
 predictive power. The historical puzzle view, suggestions and as-of test use only data available
 through the selected draw. Click a suggested or observed number, then select a
 seed and calculation to see the participating puzzle cells.
+The **True Friends** tab applies a stricter filter: seed-index proof (1/10, 2/20, … 5 per seed box)
+plus same-seed corroboration, to reduce dummy-style friend matches in large puzzle lists.
 
 ### 5.4 PredictPage (`/predict`)
 Runs `computeFullPrediction()` and displays ranked candidates:
@@ -757,6 +763,13 @@ VITE_SUPABASE_URL=...
 VITE_SUPABASE_ANON_KEY=...
 OPENAI_API_KEY=...          (netlify function only)
 ```
+
+### 12.4 Supabase Email/Password Auth
+- Login UI route: `/login`
+- Users can sign up with email + password, then log in with the same credentials.
+- Navbar shows `Login` when signed out and shows the signed-in email + `Logout` when signed in.
+- Full route protection is enabled: every app route (including `/`) requires an authenticated session; unauthenticated access redirects to `/login`.
+- Make sure **Supabase Auth → Providers → Email** is enabled in the Supabase project.
 
 ---
 

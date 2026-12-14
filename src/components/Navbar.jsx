@@ -1,12 +1,26 @@
+import { useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
+import { supabase } from '../lib/supabase'
 import './Navbar.css'
 
-export default function Navbar() {
+export default function Navbar({ user }) {
   const location = useLocation()
   const isHome = location.pathname === '/'
   const isPB   = location.pathname.startsWith('/powerball')
   const isMM   = location.pathname.startsWith('/megamillions')
   const isLotto = location.pathname.startsWith('/lotto')
+  const isTrueFriendsTab = location.pathname === '/lotto/hotgrid' && new URLSearchParams(location.search).get('tab') === 'truefriends'
+  const [logoutBusy, setLogoutBusy] = useState(false)
+
+  async function handleLogout() {
+    setLogoutBusy(true)
+    try {
+      const { error } = await supabase.auth.signOut()
+      if (error) console.error('Sign-out failed:', error.message)
+    } finally {
+      setLogoutBusy(false)
+    }
+  }
 
   return (
     <nav className="navbar">
@@ -40,6 +54,7 @@ export default function Navbar() {
           <>
             <NavLink to="/lotto" end className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'}>Dashboard</NavLink>
             <NavLink to="/lotto/auto" className={({ isActive }) => isActive ? 'nav-link active nav-link-predict' : 'nav-link nav-link-predict'}>🧠 Auto Next</NavLink>
+            <NavLink to="/lotto/hotgrid?tab=truefriends" className={isTrueFriendsTab ? 'nav-link active nav-link-truefriends' : 'nav-link nav-link-truefriends'}>💚 True Friends</NavLink>
             <NavLink to="/lotto/predict" className={({ isActive }) => isActive ? 'nav-link active nav-link-predict' : 'nav-link nav-link-predict'}>Predict</NavLink>
             <NavLink to="/lotto/matrix" className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'}>Matrix</NavLink>
             <NavLink to="/lotto/hotgrid" className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'}>🔥 Hot Grid</NavLink>
@@ -49,7 +64,7 @@ export default function Navbar() {
             <NavLink to="/lotto/analysis" className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'}>Analysis</NavLink>
             <NavLink to="/lotto/inspector" className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'}>🔍 Inspector</NavLink>
             <NavLink to="/lotto/beam" className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'}>⚡ Beam</NavLink>
-            <NavLink to="/lotto/add" className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'}>+ Add</NavLink>
+            <NavLink to="/lotto/add" className={({ isActive }) => isActive ? 'nav-link active nav-link-add' : 'nav-link nav-link-add'}>+ Add</NavLink>
           </>
         )}
         {isPB && (
@@ -61,7 +76,7 @@ export default function Navbar() {
             <NavLink to="/powerball/hotgrid" className={({ isActive }) => isActive ? 'nav-link active nav-link-pb' : 'nav-link nav-link-pb'}>🔥 Hot Grid</NavLink>
             <NavLink to="/powerball/pb-matrix" className={({ isActive }) => isActive ? 'nav-link active nav-link-pb' : 'nav-link nav-link-pb'}>🔴 PB Matrix</NavLink>
             <NavLink to="/powerball/history" className={({ isActive }) => isActive ? 'nav-link active nav-link-pb' : 'nav-link nav-link-pb'}>History</NavLink>
-            <NavLink to="/powerball/add" className={({ isActive }) => isActive ? 'nav-link active nav-link-pb' : 'nav-link nav-link-pb'}>+ Add</NavLink>
+            <NavLink to="/powerball/add" className={({ isActive }) => isActive ? 'nav-link active nav-link-pb nav-link-add-pb' : 'nav-link nav-link-pb nav-link-add-pb'}>+ Add</NavLink>
           </>
         )}
         {isMM && (
@@ -73,8 +88,25 @@ export default function Navbar() {
             <NavLink to="/megamillions/hotgrid" className={({ isActive }) => isActive ? 'nav-link active nav-link-mm' : 'nav-link nav-link-mm'}>🔥 Hot Grid</NavLink>
             <NavLink to="/megamillions/mb-matrix" className={({ isActive }) => isActive ? 'nav-link active nav-link-mm' : 'nav-link nav-link-mm'}>🟡 MB Matrix</NavLink>
             <NavLink to="/megamillions/history" className={({ isActive }) => isActive ? 'nav-link active nav-link-mm' : 'nav-link nav-link-mm'}>History</NavLink>
-            <NavLink to="/megamillions/add" className={({ isActive }) => isActive ? 'nav-link active nav-link-mm' : 'nav-link nav-link-mm'}>+ Add</NavLink>
+            <NavLink to="/megamillions/add" className={({ isActive }) => isActive ? 'nav-link active nav-link-mm nav-link-add-mm' : 'nav-link nav-link-mm nav-link-add-mm'}>+ Add</NavLink>
           </>
+        )}
+      </div>
+
+      <div className="navbar-auth">
+        {user ? (
+          <>
+            <span className="navbar-user" title={user.email || 'Signed in user'}>
+              {user.email || 'Signed in'}
+            </span>
+            <button type="button" className="navbar-auth-btn" onClick={handleLogout} disabled={logoutBusy}>
+              {logoutBusy ? 'Signing out…' : 'Logout'}
+            </button>
+          </>
+        ) : (
+          <NavLink to="/login" className={({ isActive }) => isActive ? 'nav-link active navbar-auth-link' : 'nav-link navbar-auth-link'}>
+            Login
+          </NavLink>
         )}
       </div>
     </nav>

@@ -634,6 +634,15 @@
 .hg-puzzle-friend-card summary { display:flex; gap:8px; align-items:center; cursor:pointer; }
 .hg-puzzle-friend-proofs { margin-top:6px; display:flex; flex-direction:column; gap:4px; }
 .hg-puzzle-friend-proofs code { white-space:normal; word-break:break-word; font-size:11px; }
+.hg-true-grid-cell { cursor:default; }
+.hg-puzzle-overview .hg-true-hit {
+  border:2px solid #15803d;
+  background:#ecfdf3;
+}
+.hg-puzzle-overview .hg-true-related {
+  border:2px solid #0369a1;
+  background:#eff6ff;
+}
 .hg-lshape-panel { margin-bottom:12px; }
 .hg-lshape-panel .hg-history-note { line-height:1.5; }
 .hg-lshape-results { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:8px;margin-top:10px; }

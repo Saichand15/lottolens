@@ -16,9 +16,20 @@ function Proof({ item, boxes, preferredMethod }) {
       seed: match.seed, formula: match.formula, targetFormula: match.targetFormula,
       operands: [match.base.index, match.anchor.index], target: match.target.index, kind: 'Carry chain',
     }))
+  const triads = (item.triadMatches || []).map(match => ({
+      seed: match.seed, formula: match.formula, targetFormula: match.targetFormula,
+      operands: [match.left.index, match.right.index], target: match.target.index, kind: 'Triad bridge',
+    }))
+  const seedIndexed = (item.seedIndexMatches || []).map(match => ({
+      seed: match.seed, formula: match.formula, targetFormula: match.targetFormula,
+      operands: [match.source.index, ...(match.supporters || []).slice(0, 2).map(cell => cell.index)],
+      target: match.source.index, kind: 'Seed-index bridge',
+    }))
   const matches = [
     ...(preferredMethod === 'seed-step' ? [...steps, ...patterns] : [...patterns, ...steps]),
     ...chains,
+    ...triads,
+    ...seedIndexed,
     ...(item.derivedMatches || []).map(match => ({
       seed: match.seed, formula: match.formula, targetFormula: null,
       operands: [match.left.index, match.right.index], target: null, kind: 'Neighbor formula (derived)',
@@ -81,7 +92,7 @@ export default function PuzzleBrainEvidence({ items, boxes, emptyMessage, prefer
           <button key={item.number} type="button" className={`pbe-number ${active.number === item.number ? 'pbe-number-active' : ''}`}
             aria-pressed={active.number === item.number} onClick={() => setNumber(item.number)}>
             <strong>{item.number}</strong>
-            <span>{item.patternSeeds || 0} neighbor / {item.chainSeeds || 0} chain / {item.derivedSeeds || 0} derived / {item.stepSeeds || 0} s-count</span>
+            <span>{item.patternSeeds || 0} neighbor / {item.chainSeeds || 0} chain / {item.triadSeeds || 0} triad / {item.seedIndexSeeds || 0} seed-index / {item.derivedSeeds || 0} derived / {item.stepSeeds || 0} s-count</span>
           </button>
         ))}
       </div>

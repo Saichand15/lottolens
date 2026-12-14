@@ -35,6 +35,8 @@
   display: flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
 }
 
 .nav-link {
@@ -54,7 +56,7 @@
   color: #fff;
 }
 
-.nav-link:last-child {
+.nav-link-add {
   background: var(--success);
   color: #fff;
   font-weight: 600;
@@ -62,11 +64,11 @@
 
 /* Powerball nav links */
 .nav-link-pb.active { background: #ef4444; color: #fff; }
-.nav-link-pb:last-child { background: #ef4444; color: #fff; }
+.nav-link-add-pb { background: #ef4444; color: #fff; }
 
 /* Mega Millions nav links */
 .nav-link-mm.active { background: #f59e0b; color: #fff; }
-.nav-link-mm:last-child { background: #f59e0b; color: #fff; }
+.nav-link-add-mm { background: #f59e0b; color: #fff; }
 
 /* Home hint */
 .nav-link-home {
@@ -75,6 +77,66 @@
   font-style: italic;
   cursor: default;
   font-size: 13px;
+}
+
+.nav-link-truefriends {
+  background: #16a34a;
+  color: #fff;
+  font-weight: 700;
+}
+
+.nav-link-truefriends:hover {
+  background: #15803d;
+  color: #fff;
+}
+
+.navbar-auth {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 12px;
+  flex-shrink: 0;
+}
+
+.navbar-user {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.navbar-auth-link {
+  background: #111827;
+  color: #fff;
+  font-weight: 700;
+}
+
+.navbar-auth-link:hover {
+  background: #1f2937;
+  color: #fff;
+}
+
+.navbar-auth-btn {
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 12px;
+  background: #111827;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.navbar-auth-btn:hover {
+  background: #1f2937;
+}
+
+.navbar-auth-btn:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
 }
 
 /* Game Switcher */
@@ -116,9 +178,17 @@
   color: #fff !important;
 }
 
+@media (max-width: 1100px) {
+  .navbar-user { display: none; }
+}
+
 @media (max-width: 900px) {
   .navbar-switcher { display: none; }
 }
 
-.nav-link:last-child:hover { opacity: 0.85; }
-.nav-link:last-child.active { background: var(--success); }
+.nav-link-add:hover,
+.nav-link-add-pb:hover,
+.nav-link-add-mm:hover { opacity: 0.85; }
+.nav-link-add.active { background: var(--success); }
+.nav-link-add-pb.active { background: #ef4444; }
+.nav-link-add-mm.active { background: #f59e0b; }

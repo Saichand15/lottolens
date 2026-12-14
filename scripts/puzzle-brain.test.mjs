@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { scanAsOfDraw, scanNeighborAgreement } from '../src/utils/neighborAgreement.js'
 import { evaluateProofLearner } from '../src/utils/puzzleProofLearner.js'
-import { analyzePuzzleBrain, analyzePuzzleBoxes, buildPuzzleBoxCloseFriends, findCarryChainMatches, findCountCalculations, findDerivedNeighborMatches, findPuzzlePatternMatches, findSeedStepMatches, rankPatternEvidence } from '../src/utils/puzzleBrain.js'
+import { analyzePuzzleBrain, analyzePuzzleBoxes, buildPuzzleBoxCloseFriends, findCarryChainMatches, findCountCalculations, findDerivedNeighborMatches, findPuzzlePatternMatches, findSeedIndexedSupportMatches, findSeedStepMatches, findTriadBridgeMatches, rankPatternEvidence } from '../src/utils/puzzleBrain.js'
 
 const box = (seed, values) => ({ seed, values: values.map(n => ({ n, seedCount: 1 })) })
 const directions = { NE: true, NW: true, SE: true, SW: true }
@@ -192,6 +192,45 @@ test('links s-count transforms to nearby target-count forms (38 -> 28 beside 27 
     match.number === 28 &&
     match.formula === '38 - 10 = 28' &&
     match.targetFormula === '27 + 1s = 28'))
+})
+
+test('finds triad bridge proofs with adjacent/diagonal three-box combinations', () => {
+  const boxes = [
+    { seed: 5, values: [{ n: 25, seedCount: 1 }, { n: 3, seedCount: 1 }, { n: 38, seedCount: 1 }] },
+    { seed: 8, values: [{ n: 5, seedCount: 1 }, { n: 10, seedCount: 1 }, { n: 25, seedCount: 1 }] },
+  ]
+  const before = structuredClone(boxes)
+  const matches = findTriadBridgeMatches(boxes)
+  assert.ok(matches.some(match =>
+    match.seed === 5 &&
+    match.number === 28 &&
+    (match.formula === '25 + 3 = 28' || match.formula === '3 + 25 = 28') &&
+    match.targetFormula === '38 - 10 = 28'))
+  assert.ok(matches.some(match =>
+    match.seed === 8 &&
+    match.number === 15 &&
+    (match.formula === '5 + 10 = 15' || match.formula === '10 + 5 = 15') &&
+    match.targetFormula === '25 - 10 = 15'))
+  assert.deepEqual(boxes, before)
+})
+
+test('finds seed-index bridge with two nearby confirmations and filters fake single support', () => {
+  const boxes = [
+    { seed: 1, values: [{ n: 9, seedCount: 1 }] },
+    { seed: 2, values: [{ n: 9, seedCount: 1 }] },
+    { seed: 3, values: [{ n: 9, seedCount: 1 }] },
+    { seed: 4, values: [{ n: 9, seedCount: 1 }] },
+    { seed: 42, values: [{ n: 24, seedCount: 1 }, { n: 30, seedCount: 5 }, { n: 26, seedCount: 1 }, { n: 5, seedCount: 1 }] },
+  ]
+  const matches = findSeedIndexedSupportMatches(boxes)
+  assert.ok(matches.some(match =>
+    match.seed === 42 &&
+    match.seedIndex === 5 &&
+    match.number === 25 &&
+    match.formula === '30 - 5 = 25' &&
+    match.targetFormula.includes('24 + 1s = 25') &&
+    match.targetFormula.includes('26 - 1s = 25')))
+  assert.ok(!matches.some(match => match.number === 15 && match.targetFormula.includes('5 + 10 = 15') && !match.targetFormula.includes('|')))
 })
 
 test('finds carry-chain proof (37 + carry(7) = 44 with nearby 43 + 1s = 44)', () => {

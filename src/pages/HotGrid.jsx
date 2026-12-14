@@ -1,4 +1,5 @@
 ﻿import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import { useLocation } from 'react-router-dom'
 import { fetchAllDraws } from '../lib/supabase'
 import { computeLaserHits } from '../utils/predictionEngine'
 import { buildTransitionMatrix, buildCoOccurrence, buildGapMap } from '../utils/dataUtils'
@@ -339,6 +340,9 @@ function buildHotGridAiBrain(boxes = [], maxNum = MAXN, tuning = BRAIN_DEFAULT_T
 }
 
 export default function HotGrid() {
+  const { search } = useLocation()
+  const requestedTab = useMemo(() => new URLSearchParams(search).get('tab'), [search])
+  const initialSideTab = requestedTab === 'truefriends' ? 'truefriends' : 'touch'
   const [allDraws, setAllDraws] = useState([])
   const [loading,  setLoading]  = useState(true)
   const [window_,  setWindow]   = useState(100)
@@ -347,7 +351,7 @@ export default function HotGrid() {
   const [selectedPair, setSelectedPair] = useState([])
   const [activeDir, setActiveDir] = useState({ NE: true, NW: true, SE: true, SW: true })
   const [panelOpen, setPanelOpen] = useState(false)
-  const [sideTab,   setSideTab]   = useState('touch')
+  const [sideTab,   setSideTab]   = useState(initialSideTab)
   const [historyDir, setHistoryDir] = useState('SW')
   const [manualStepInput, setManualStepInput] = useState('')
   const [pairStepInput, setPairStepInput] = useState('24,27')
@@ -365,6 +369,10 @@ export default function HotGrid() {
       .then(d => setAllDraws(d.map(r => r.numbers.slice().sort((a, b) => a - b))))
       .finally(() => setLoading(false))
   }, [])
+
+  useEffect(() => {
+    setSideTab(initialSideTab)
+  }, [initialSideTab])
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollLeft = scrollRef.current.scrollWidth
@@ -683,8 +691,8 @@ export default function HotGrid() {
   const pairCalcData = useMemo(() => buildDigitPairCalculator(pairInputValue, MAXN), [pairInputValue])
   const touchDigitData = useMemo(() => buildTouchDigitOverlap(laserHits, activeDir, allDraws.slice(-5)), [laserHits, activeDir, allDraws])
 
-  const showPuzzleOverview = panelOpen && selectedNumber != null && (sideTab === 'puzzles' || sideTab === 'compare')
-  const puzzleDataVisible = panelOpen && selectedNumber != null && (sideTab === 'puzzles' || sideTab === 'compare' || sideTab === 'brain')
+  const showPuzzleOverview = panelOpen && selectedNumber != null && (sideTab === 'puzzles' || sideTab === 'compare' || sideTab === 'truefriends')
+  const puzzleDataVisible = panelOpen && selectedNumber != null && (sideTab === 'puzzles' || sideTab === 'compare' || sideTab === 'brain' || sideTab === 'truefriends')
   const puzzleDrawNumber = puzzleDraw === 'latest' ? allDraws.length : Number(puzzleDraw)
   const puzzleOverview = useMemo(() => {
     if (!puzzleDataVisible || !draws.length) return { boxes: [], ranking: [], lShapes: [] }
@@ -762,6 +770,70 @@ export default function HotGrid() {
       .sort((a, b) => b.seedCount - a.seedCount || b.proofCount - a.proofCount || b.friendCount - a.friendCount || a.number - b.number)
       .slice(0, 10)
   }, [puzzleOverview.boxes, puzzleCloseFriends])
+
+  const trueSatisfiedBySeed = useMemo(() => {
+    const evidence = analyzePuzzleBoxes(puzzleOverview.boxes)
+    return puzzleOverview.boxes.map(box => {
+      const items = evidence
+        .map(item => {
+          const seedIndexed = (item.seedIndexMatches || []).filter(match => match.seed === box.seed)
+          if (!seedIndexed.length) return null
+          const step = (item.stepMatches || []).filter(match => match.seed === box.seed)
+          const pattern = (item.patternMatches || []).filter(match => match.seed === box.seed)
+          const triad = (item.triadMatches || []).filter(match => match.seed === box.seed)
+          const chain = (item.chainMatches || []).filter(match => match.seed === box.seed)
+          const count = (item.countMatches || []).filter(match => match.seed === box.seed)
+          const corroborationCount = [step, pattern, triad, chain, count].filter(list => list.length > 0).length
+          if (seedIndexed.length < 2 && corroborationCount === 0) return null
+          const highlightIndices = new Set()
+          seedIndexed.forEach(match => {
+            if (Number.isInteger(match?.source?.index)) highlightIndices.add(match.source.index)
+            ;(match.supporters || []).forEach(cell => {
+              if (Number.isInteger(cell?.index)) highlightIndices.add(cell.index)
+            })
+          })
+          const proofs = [
+            ...seedIndexed.slice(0, 2).map(match => `${match.formula} -> ${match.targetFormula}`),
+            ...triad.slice(0, 1).map(match => `${match.formula} -> ${match.targetFormula}`),
+            ...chain.slice(0, 1).map(match => `${match.formula} -> ${match.targetFormula}`),
+            ...count.slice(0, 1).map(match => `${match.formula} -> ${match.targetFormula}`),
+            ...pattern.slice(0, 1).map(match => `${match.formula}${match.targetFormula ? ` -> ${match.targetFormula}` : ''}`),
+            ...step.slice(0, 1).map(match => `${match.formula} (${match.count}s)`),
+          ]
+          return {
+            number: item.number,
+            seedIndexProofs: seedIndexed.length,
+            corroborationCount,
+            highlightIndices: [...highlightIndices],
+            proofs: [...new Set(proofs)].slice(0, 4),
+          }
+        })
+        .filter(Boolean)
+        .sort((a, b) =>
+          b.corroborationCount - a.corroborationCount ||
+          b.seedIndexProofs - a.seedIndexProofs ||
+          b.proofs.length - a.proofs.length ||
+          a.number - b.number)
+      return { seed: box.seed, values: box.values, items }
+    })
+  }, [puzzleOverview.boxes])
+
+  const trueSatisfiedSummary = useMemo(() => {
+    const byNumber = new Map()
+    trueSatisfiedBySeed.forEach(seedInfo => {
+      seedInfo.items.forEach(item => {
+        const entry = byNumber.get(item.number) || { number: item.number, seeds: new Set(), proofs: 0, corroboration: 0 }
+        entry.seeds.add(seedInfo.seed)
+        entry.proofs += item.seedIndexProofs
+        entry.corroboration += item.corroborationCount
+        byNumber.set(item.number, entry)
+      })
+    })
+    return [...byNumber.values()]
+      .map(item => ({ ...item, seedCount: item.seeds.size, seeds: [...item.seeds].sort((a, b) => a - b) }))
+      .sort((a, b) => b.seedCount - a.seedCount || b.corroboration - a.corroboration || b.proofs - a.proofs || a.number - b.number)
+      .slice(0, 20)
+  }, [trueSatisfiedBySeed])
 
   useEffect(() => {
     if (puzzleDataVisible || !selectedNumber || !touchDigitData) return
@@ -1188,6 +1260,7 @@ export default function HotGrid() {
                   { key: 'math',  label: `Math ${mathCandidates.length ? `(${mathCandidates.length})` : ''}` },
                   { key: 'capture', label: `Repeat Capture ${repeatStrong.length ? `(${repeatStrong.length})` : ''}` },
                   { key: 'puzzles', label: 'All Puzzle Values' },
+                  { key: 'truefriends', label: 'True Friends' },
                   { key: 'history', label: 'Step History' },
                   { key: 'pair', label: 'Digit Calc' },
                   { key: 'ai', label: 'AI Analyzer' },
@@ -1204,6 +1277,78 @@ export default function HotGrid() {
               </div>
 
               {sideTab === 'puzzles' && showPuzzleOverview && puzzlePanel}
+              {sideTab === 'truefriends' && showPuzzleOverview && (
+                <section className="hg-puzzle-overview" aria-label="True satisfied puzzle friends">
+                  <div className="hg-puzzle-toolbar">
+                    <h2 className="hg-analysis-title">True Satisfied Puzzle Friends {draws.length > 0 && `- D${puzzleDrawNumber}`}</h2>
+                    {puzzleDrawSelector}
+                  </div>
+                  {neighborCheck}
+                  <p className="hg-history-note">
+                    Strict filter only: must pass seed-index rule for that seed (1/10, 2/20, ... 5), plus extra same-seed corroboration.
+                    This hides weaker dummy-style friends and keeps only strong satisfied proofs.
+                  </p>
+                  {!draws.length ? (
+                    <p className="hg-tab-empty">No draws available.</p>
+                  ) : (
+                    <>
+                      {!Object.values(activeDir).some(Boolean) && <p className="hg-tab-empty">Enable at least one direction above to calculate values.</p>}
+                      <div className="hg-history-card">
+                        <h3 className="hg-history-card-title">Cross-seed true satisfied shortlist</h3>
+                        {trueSatisfiedSummary.length ? (
+                          <div className="hg-puzzle-values">
+                            {trueSatisfiedSummary.map(item => (
+                              <button type="button" key={`true-summary-${item.number}`} className={`hg-capture-pill ${item.seedCount >= 2 ? 'hg-puzzle-repeat' : ''}`}
+                                onClick={() => handleRowClick(item.number)} title={`Seeds: ${item.seeds.join(', ')}`}>
+                                <span>{item.number}</span>
+                                <small>{item.seedCount} seeds</small>
+                                <small>{item.proofs} seed-index proofs</small>
+                              </button>
+                            ))}
+                          </div>
+                        ) : <p className="hg-tab-empty">No strict true-satisfied numbers for this draw.</p>}
+                      </div>
+                      <div className="hg-puzzle-boxes">
+                        {trueSatisfiedBySeed.map(seedInfo => (
+                          <article className="hg-history-card hg-puzzle-box" key={`true-${seedInfo.seed}`} aria-label={`True friends in seed ${seedInfo.seed}`}>
+                            <h3 className="hg-history-card-title">Seed <span className="hg-num-badge">{seedInfo.seed}</span> - true satisfied only</h3>
+                            {!!seedInfo.values?.length && (
+                              <div className="hg-capture-all-grid">
+                                {seedInfo.values.map((cell, index) => {
+                                  const number = cell.n ?? cell.number
+                                  const isTrue = seedInfo.items.some(item => item.number === number)
+                                  const isRelated = seedInfo.items.some(item => (item.highlightIndices || []).includes(index))
+                                  return (
+                                    <div key={`true-grid-${seedInfo.seed}-${index}`} className={`hg-capture-pill hg-true-grid-cell ${isTrue ? 'hg-true-hit' : ''} ${!isTrue && isRelated ? 'hg-true-related' : ''}`}>
+                                      <span>{number}</span>
+                                      <small>{cell.seedCount}s</small>
+                                    </div>
+                                  )
+                                })}
+                              </div>
+                            )}
+                            {seedInfo.items.length ? (
+                              <div className="hg-puzzle-friend-list">
+                                {seedInfo.items.map(item => (
+                                  <details key={`true-${seedInfo.seed}-${item.number}`} className="hg-puzzle-friend-card">
+                                    <summary>
+                                      <span className="hg-capture-num">{item.number}</span>
+                                      <span className="hg-history-note">seed-index proofs: {item.seedIndexProofs} · corroboration: {item.corroborationCount}</span>
+                                    </summary>
+                                    <div className="hg-puzzle-friend-proofs">
+                                      {item.proofs.map((proof, index) => <code key={`true-${seedInfo.seed}-${item.number}-${index}`}>{proof}</code>)}
+                                    </div>
+                                  </details>
+                                ))}
+                              </div>
+                            ) : <p className="hg-tab-empty">No strict true friends in this seed.</p>}
+                          </article>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </section>
+              )}
               {sideTab === 'compare' && showPuzzleOverview && (
                 <section className="hg-puzzle-overview">
                   <div className="hg-puzzle-toolbar">
@@ -1715,7 +1860,7 @@ export default function HotGrid() {
                     )}
                     {checkedBrain && checkedBrain.status !== 'no-directions' && (
                       <>
-                        <p>Ranking: {checkedBrain.rankingMethod === 'pattern' ? 'neighbor arithmetic' : 'adjacent s-count'} across seed boxes; ties use the smaller number. Counts are not probabilities.</p>
+                        <p>Ranking: {checkedBrain.rankingMethod === 'pattern' ? 'neighbor arithmetic + triad bridge + seed-index bridge' : 'adjacent s-count'} across seed boxes; ties use the smaller number. Counts are not probabilities.</p>
                         <PuzzleBrainEvidence key={`next-${puzzleDrawNumber}`} items={checkedBrain.ranked.slice(0, 5)} boxes={checkedBrain.boxes} preferredMethod={checkedBrain.rankingMethod}
                           emptyMessage="No supported puzzle calculations for this draw and these directions." />
                         <details>

@@ -72,6 +72,50 @@ function neighbors(index, length) {
   return result
 }
 
+function diagonalNeighbors(index, length) {
+  const result = []
+  const row = Math.floor(index / 6)
+  const column = index % 6
+  for (const [rowOffset, columnOffset] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+    const nextRow = row + rowOffset
+    const nextColumn = column + columnOffset
+    if (nextRow < 0 || nextColumn < 0 || nextColumn > 5) continue
+    const nextIndex = nextRow * 6 + nextColumn
+    if (nextIndex >= 0 && nextIndex < length) result.push(nextIndex)
+  }
+  return result
+}
+
+function bridgeVariants(cell, maxNumber = 45) {
+  const variants = []
+  const counts = Number.isInteger(cell.count) && cell.count >= 1 && cell.count <= 5 ? [cell.count] : []
+  const countSteps = counts[0] < 5 ? [counts[0], counts[0] * 10] : [counts[0]]
+  const steps = [10, ...countSteps.filter(step => Number.isInteger(step))]
+  for (const form of forms(cell.number, maxNumber)) {
+    for (const step of steps) for (const sign of [1, -1]) {
+      const value = form.value + sign * step
+      if (value < 1 || value > maxNumber) continue
+      const stepLabel = counts[0] && step === counts[0] ? `${step}s` : String(step)
+      variants.push({ value, label: `${form.label} ${sign === 1 ? '+' : '-'} ${stepLabel}` })
+    }
+  }
+  return variants
+}
+
+function seedIndexVariants(cell, position, maxNumber = 45) {
+  const variants = []
+  const steps = [position]
+  if (position < 5) steps.push(position * 10)
+  for (const form of forms(cell.number, maxNumber)) {
+    for (const step of steps) for (const sign of [1, -1]) {
+      const value = form.value + sign * step
+      if (value < 1 || value > maxNumber) continue
+      variants.push({ value, label: `${form.label} ${sign === 1 ? '+' : '-'} ${step}` })
+    }
+  }
+  return variants
+}
+
 export function findPuzzlePatternMatches(boxes, { maxNumber = 45 } = {}) {
   const matches = []
   boxes.forEach(box => {
@@ -205,6 +249,106 @@ export function findCountCalculations(boxes, { maxNumber = 45 } = {}) {
     })
   })
   return calculations
+}
+
+export function findTriadBridgeMatches(boxes, { maxNumber = 45 } = {}) {
+  const matches = []
+  const seen = new Set()
+  boxes.forEach(box => {
+    const cells = box.values.map((item, index) => ({
+      number: item.n ?? item.number,
+      count: item.seedCount,
+      index,
+      row: Math.floor(index / 6) + 1,
+      column: index % 6 + 1,
+    }))
+    cells.forEach(anchor => {
+      const immediate = [...new Set([
+        ...neighbors(anchor.index, cells.length),
+        ...diagonalNeighbors(anchor.index, cells.length),
+      ])]
+      const twoStep = new Set(immediate)
+      immediate.forEach(index => {
+        for (const next of [...neighbors(index, cells.length), ...diagonalNeighbors(index, cells.length)]) {
+          if (next !== anchor.index) twoStep.add(next)
+        }
+      })
+      const around = [...twoStep]
+      for (let i = 0; i < around.length; i++) for (let j = i + 1; j < around.length; j++) {
+        const left = cells[around[i]]
+        const right = cells[around[j]]
+        if (!(immediate.includes(left.index) || immediate.includes(right.index))) continue
+        if (!Number.isInteger(left?.number) || !Number.isInteger(right?.number)) continue
+        const pairFormulas = [
+          { value: left.number + right.number, formula: `${left.number} + ${right.number}` },
+          { value: left.number - right.number, formula: `${left.number} - ${right.number}` },
+          { value: right.number - left.number, formula: `${right.number} - ${left.number}` },
+        ].filter(item => item.value >= 1 && item.value <= maxNumber)
+        const variants = bridgeVariants(anchor, maxNumber)
+        for (const pair of pairFormulas) for (const bridge of variants) {
+          if (pair.value !== bridge.value) continue
+          const key = `${box.seed}:${anchor.index}:${left.index}:${right.index}:${pair.formula}:${bridge.label}:${pair.value}`
+          if (seen.has(key)) continue
+          seen.add(key)
+          matches.push({
+            number: pair.value,
+            seed: box.seed,
+            formula: `${pair.formula} = ${pair.value}`,
+            targetFormula: `${bridge.label} = ${pair.value}`,
+            left,
+            right,
+            target: anchor,
+          })
+        }
+      }
+    })
+  })
+  return matches
+}
+
+export function findSeedIndexedSupportMatches(boxes, { maxNumber = 45 } = {}) {
+  const matches = []
+  const seen = new Set()
+  boxes.forEach((box, position) => {
+    const seedIndex = position + 1
+    const cells = box.values.map((item, index) => ({
+      number: item.n ?? item.number,
+      count: item.seedCount,
+      index,
+      row: Math.floor(index / 6) + 1,
+      column: index % 6 + 1,
+    }))
+    cells.forEach(source => {
+      if (!Number.isInteger(source.number) || source.number < 1 || source.number > maxNumber) return
+      const nearby = [...new Set([
+        ...neighbors(source.index, cells.length),
+        ...diagonalNeighbors(source.index, cells.length),
+      ])]
+      const nearbyCells = nearby.map(index => cells[index]).filter(cell => Number.isInteger(cell?.number))
+      seedIndexVariants(source, seedIndex, maxNumber).forEach(primary => {
+        const supporters = []
+        nearbyCells.forEach(cell => {
+          if (supporters.some(item => item.cell.index === cell.index)) return
+          const support = bridgeVariants(cell, maxNumber).find(candidate => candidate.value === primary.value)
+          if (support) supporters.push({ cell, formula: `${support.label} = ${primary.value}` })
+        })
+        if (supporters.length < 2) return
+        const key = `${box.seed}:${seedIndex}:${source.index}:${primary.label}:${primary.value}:${supporters.map(item => item.cell.index).sort((a, b) => a - b).join(',')}`
+        if (seen.has(key)) return
+        seen.add(key)
+        matches.push({
+          number: primary.value,
+          seed: box.seed,
+          seedIndex,
+          formula: `${primary.label} = ${primary.value}`,
+          targetFormula: supporters.map(item => item.formula).join(' | '),
+          source,
+          supporters: supporters.map(item => item.cell),
+        })
+      })
+    })
+  })
+  return matches
 }
 
 export function findCarryChainMatches(boxes, { maxNumber = 45 } = {}) {
@@ -362,6 +506,25 @@ export function buildPuzzleBoxCloseFriends(boxes, { perNumberProofs = 4, maxNumb
     appendCloseFriendProof(entry, `${match.formula} -> ${match.targetFormula} (count rule)`, perNumberProofs)
   })
 
+  findTriadBridgeMatches(boxes, { maxNumber }).forEach(match => {
+    const entry = ensure(match.seed, match.number)
+    if (!entry) return
+    entry.friends.add(match.left.number)
+    entry.friends.add(match.right.number)
+    entry.friends.add(match.target.number)
+    entry.strength += 0.9
+    appendCloseFriendProof(entry, `${match.formula} -> ${match.targetFormula} (triad bridge)`, perNumberProofs)
+  })
+
+  findSeedIndexedSupportMatches(boxes, { maxNumber }).forEach(match => {
+    const entry = ensure(match.seed, match.number)
+    if (!entry) return
+    entry.friends.add(match.source.number)
+    ;(match.supporters || []).forEach(cell => entry.friends.add(cell.number))
+    entry.strength += 1.2
+    appendCloseFriendProof(entry, `${match.formula} -> ${match.targetFormula} (seed-index bridge)`, perNumberProofs)
+  })
+
   return boxes.map(box => ({
     seed: box.seed,
     items: [...(rowsBySeed.get(box.seed)?.values() || [])]
@@ -391,7 +554,8 @@ export function analyzePuzzleBoxes(boxes, { maxNumber = 45 } = {}) {
       number, puzzleSeeds: new Set(), exactSeeds: new Set(), nearSeeds: new Set(),
       outputSeeds: new Set(), stepSeeds: new Set(), stepMatches: [], patternSeeds: new Set(),
       patternMatches: [], derivedSeeds: new Set(), derivedMatches: [], chainSeeds: new Set(), chainMatches: [],
-      countSeeds: new Set(), countMatches: [], examples: {},
+      countSeeds: new Set(), countMatches: [], triadSeeds: new Set(), triadMatches: [],
+      seedIndexSeeds: new Set(), seedIndexMatches: [], examples: {},
     })
     return evidence.get(number)
   }
@@ -433,6 +597,16 @@ export function analyzePuzzleBoxes(boxes, { maxNumber = 45 } = {}) {
     entry.countSeeds.add(match.seed)
     if (entry.countMatches.filter(item => item.seed === match.seed).length < 10) entry.countMatches.push(match)
   })
+  findTriadBridgeMatches(boxes, { maxNumber }).forEach(match => {
+    const entry = entryFor(match.number)
+    entry.triadSeeds.add(match.seed)
+    if (entry.triadMatches.filter(item => item.seed === match.seed).length < 10) entry.triadMatches.push(match)
+  })
+  findSeedIndexedSupportMatches(boxes, { maxNumber }).forEach(match => {
+    const entry = entryFor(match.number)
+    entry.seedIndexSeeds.add(match.seed)
+    if (entry.seedIndexMatches.filter(item => item.seed === match.seed).length < 10) entry.seedIndexMatches.push(match)
+  })
   return [...evidence.values()].map(item => ({
     number: item.number,
     puzzleSeeds: item.puzzleSeeds.size,
@@ -449,6 +623,10 @@ export function analyzePuzzleBoxes(boxes, { maxNumber = 45 } = {}) {
     chainMatches: item.chainMatches,
     countSeeds: item.countSeeds.size,
     countMatches: item.countMatches,
+    triadSeeds: item.triadSeeds.size,
+    triadMatches: item.triadMatches,
+    seedIndexSeeds: item.seedIndexSeeds.size,
+    seedIndexMatches: item.seedIndexMatches,
     examples: item.examples,
   }))
 }
@@ -500,6 +678,8 @@ export function rankPatternEvidence(evidence) {
       ;(item.countMatches || []).forEach(match => markSource(match.seed, 'count'))
       ;(item.stepMatches || []).forEach(match => markSource(match.seed, 'step'))
       ;(item.chainMatches || []).forEach(match => markSource(match.seed, 'chain'))
+      ;(item.triadMatches || []).forEach(match => markSource(match.seed, 'triad'))
+      ;(item.seedIndexMatches || []).forEach(match => markSource(match.seed, 'seed-index'))
       const consensusSeedCount = [...sourceBySeed.values()].filter(set => set.size >= 2).length
 
       const bySeed = new Map()
@@ -529,8 +709,14 @@ export function rankPatternEvidence(evidence) {
         .map(match => match.seed)).size
       const chainSeedCount = item.chainSeeds || 0
       const chainMatchCount = (item.chainMatches || []).length
+      const triadSeedCount = item.triadSeeds || 0
+      const triadMatchCount = (item.triadMatches || []).length
+      const seedIndexSeedCount = item.seedIndexSeeds || 0
+      const seedIndexMatchCount = (item.seedIndexMatches || []).length
       let score = item.patternSeeds * 5 +
         chainSeedCount * 4.5 +
+        triadSeedCount * 3 +
+        seedIndexSeedCount * 3.2 +
         item.puzzleSeeds * 4 +
         item.stepSeeds * 2.5 +
         item.derivedSeeds * 0.4 +
@@ -540,6 +726,8 @@ export function rankPatternEvidence(evidence) {
         countAnchoredSeedCount * 3 +
         countBridgeSeedCount * 2.4 +
         chainMatchCount * 0.8 +
+        triadMatchCount * 0.6 +
+        seedIndexMatchCount * 0.7 +
         consensusSeedCount * 4 +
         weighted
       const chainConsistency = Math.min(chainSeedCount, countBridgeSeedCount) >= 1
@@ -565,6 +753,10 @@ export function rankPatternEvidence(evidence) {
         countBridgeSeedCount,
         chainSeedCount,
         chainMatchCount,
+        triadSeedCount,
+        triadMatchCount,
+        seedIndexSeedCount,
+        seedIndexMatchCount,
         consensusSeedCount,
       }
     })
@@ -602,8 +794,10 @@ function immediateProofStrength(item) {
   const step = item.stepSeeds || 0
   const chain = item.chainSeedCount || item.chainSeeds || 0
   const countBridge = item.countBridgeSeedCount || 0
+  const triad = item.triadSeedCount || item.triadSeeds || 0
+  const seedIndex = item.seedIndexSeedCount || item.seedIndexSeeds || 0
   const consensus = item.consensusSeedCount || 0
-  return directPattern * 2 + step * 2 + chain * 2 + countBridge + consensus
+  return directPattern * 2 + step * 2 + chain * 2 + triad * 1.5 + seedIndex * 1.8 + countBridge + consensus
 }
 
 function filterImmediateRanked(ranked) {
