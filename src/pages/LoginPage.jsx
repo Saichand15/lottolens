@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { isEmailApproved } from '../lib/approvalService'
 import './LoginPage.css'
 
 export default function LoginPage({ session }) {
@@ -13,6 +14,7 @@ export default function LoginPage({ session }) {
   const [busy, setBusy] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
+  const [approvedOnlyNotice] = useState('Access is restricted. Only admin-approved emails can sign up or log in.')
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -31,12 +33,24 @@ export default function LoginPage({ session }) {
 
     setBusy(true)
     try {
+      const approved = await isEmailApproved(email)
+      if (!approved) {
+        setErrorMsg('This email is not approved by admin.')
+        return
+      }
+
       if (mode === 'login') {
-        const { error } = await supabase.auth.signInWithPassword({ email, password })
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password })
         if (error) {
           setErrorMsg(error.message)
           return
         }
+
+        if (!data.session) {
+          setErrorMsg('Login failed. Please contact admin.')
+          return
+        }
+
         setSuccessMsg('Logged in successfully.')
         navigate('/lotto')
         return
@@ -83,7 +97,7 @@ export default function LoginPage({ session }) {
           <span className="login-brand-badge">LottoLens</span>
           <h1 className="login-title">Access Portal</h1>
           <p className="login-subtitle">
-            Sign in to LottoLens or create a new account to continue.
+            Sign in with an admin-approved account to continue.
           </p>
         </div>
 
@@ -112,6 +126,7 @@ export default function LoginPage({ session }) {
                 Sign Up
               </button>
             </div>
+            <p className="login-admin-note">{approvedOnlyNotice}</p>
 
             <form className="login-form" onSubmit={handleSubmit}>
               <label className="login-label">

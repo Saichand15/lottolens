@@ -2,8 +2,11 @@ import { useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import Navbar from './components/Navbar'
 import { supabase } from './lib/supabase'
+import { isAdminEmail } from './lib/authAccess'
+import { isEmailApproved } from './lib/approvalService'
 import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
+import AdminPage from './pages/AdminPage'
 import Dashboard from './pages/Dashboard'
 import MatrixPage from './pages/MatrixPage'
 import HotGrid from './pages/HotGrid'
@@ -47,6 +50,13 @@ function PublicLoginOnly({ session, loading, children }) {
   return children
 }
 
+function RequireAdmin({ session, loading }) {
+  if (loading) return null
+  if (!session) return <Navigate to="/login" replace />
+  if (!isAdminEmail(session?.user?.email || '')) return <Navigate to="/lotto" replace />
+  return <Outlet />
+}
+
 function AppRoutes() {
   const [session, setSession] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
@@ -56,10 +66,32 @@ function AppRoutes() {
   useEffect(() => {
     let active = true
 
+    async function applySessionAccess(nextSession) {
+      if (!nextSession) {
+        setSession(null)
+        return
+      }
+
+      const email = nextSession?.user?.email || ''
+      if (isAdminEmail(email)) {
+        setSession(nextSession)
+        return
+      }
+
+      const approved = await isEmailApproved(email)
+      if (!approved) {
+        await supabase.auth.signOut()
+        setSession(null)
+        return
+      }
+
+      setSession(nextSession)
+    }
+
     supabase.auth.getSession()
       .then(({ data }) => {
         if (active) {
-          setSession(data.session ?? null)
+          return applySessionAccess(data.session ?? null)
         }
       })
       .catch(() => {
@@ -75,8 +107,7 @@ function AppRoutes() {
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       if (active) {
-        setSession(nextSession ?? null)
-        setAuthLoading(false)
+        applySessionAccess(nextSession ?? null).finally(() => setAuthLoading(false))
       }
     })
 
@@ -103,6 +134,9 @@ function AppRoutes() {
       <main className={`app-main ${isMatrixRoute ? 'app-main--matrix' : ''}`}>
         <Routes>
           <Route path="/login"  element={<PublicLoginOnly session={session} loading={authLoading}><LoginPage session={session} /></PublicLoginOnly>} />
+          <Route element={<RequireAdmin session={session} loading={authLoading} />}>
+            <Route path="/admin" element={<AdminPage />} />
+          </Route>
           <Route element={<RequireAuth session={session} loading={authLoading} />}>
             {/* Home — game selector */}
             <Route path="/"  element={<HomePage />} />

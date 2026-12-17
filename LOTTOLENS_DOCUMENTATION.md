@@ -761,15 +761,19 @@ The frontend's `npm run build` does not validate Netlify function bundling.
 ```
 VITE_SUPABASE_URL=...
 VITE_SUPABASE_ANON_KEY=...
+VITE_ADMIN_EMAIL=jupiterthunder1996@gmail.com
 OPENAI_API_KEY=...          (netlify function only)
 ```
 
 ### 12.4 Supabase Email/Password Auth
 - Login UI route: `/login`
-- Users can sign up with email + password, then log in with the same credentials.
+- Admin page route: `/admin` (admin only)
+- Admin-approved users can sign up/log in; unapproved users are blocked.
+- Default admin email is `jupiterthunder1996@gmail.com` (can be overridden by `VITE_ADMIN_EMAIL`).
 - Navbar shows `Login` when signed out and shows the signed-in email + `Logout` when signed in.
 - Full route protection is enabled: every app route (including `/`) requires an authenticated session; unauthenticated access redirects to `/login`.
 - Make sure **Supabase Auth → Providers → Email** is enabled in the Supabase project.
+- Run [auth_admin_schema.sql](./supabase/auth_admin_schema.sql) in Supabase SQL editor to create approval tables and RLS policies.
 
 ---
 

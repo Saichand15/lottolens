@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { isAdminEmail } from '../lib/authAccess'
 import './Navbar.css'
 
 export default function Navbar({ user }) {
@@ -9,6 +10,8 @@ export default function Navbar({ user }) {
   const isPB   = location.pathname.startsWith('/powerball')
   const isMM   = location.pathname.startsWith('/megamillions')
   const isLotto = location.pathname.startsWith('/lotto')
+  const isAdminRoute = location.pathname.startsWith('/admin')
+  const isAdmin = isAdminEmail(user?.email || '')
   const isTrueFriendsTab = location.pathname === '/lotto/hotgrid' && new URLSearchParams(location.search).get('tab') === 'truefriends'
   const [logoutBusy, setLogoutBusy] = useState(false)
 
@@ -91,11 +94,21 @@ export default function Navbar({ user }) {
             <NavLink to="/megamillions/add" className={({ isActive }) => isActive ? 'nav-link active nav-link-mm nav-link-add-mm' : 'nav-link nav-link-mm nav-link-add-mm'}>+ Add</NavLink>
           </>
         )}
+        {isAdminRoute && (
+          <NavLink to="/admin" className={({ isActive }) => isActive ? 'nav-link active nav-link-admin' : 'nav-link nav-link-admin'}>
+            Admin
+          </NavLink>
+        )}
       </div>
 
       <div className="navbar-auth">
         {user ? (
           <>
+            {isAdmin && (
+              <NavLink to="/admin" className={({ isActive }) => isActive ? 'nav-link active nav-link-admin' : 'nav-link nav-link-admin'}>
+                Admin
+              </NavLink>
+            )}
             <span className="navbar-user" title={user.email || 'Signed in user'}>
               {user.email || 'Signed in'}
             </span>

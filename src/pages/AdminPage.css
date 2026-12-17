@@ -1,0 +1,141 @@
+.admin-page {
+  min-height: calc(100vh - 56px - 40px);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 24px 16px;
+}
+
+.admin-card {
+  width: 100%;
+  max-width: 700px;
+  background: var(--bg-white);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.admin-title {
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.admin-subtitle,
+.admin-note {
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.admin-form {
+  display: flex;
+  gap: 10px;
+  align-items: end;
+}
+
+.admin-label {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.admin-input {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 14px;
+}
+
+.admin-btn {
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-btn:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.admin-list-wrap {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.admin-list-title {
+  font-size: 16px;
+  margin-bottom: 10px;
+}
+
+.admin-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.admin-remove-btn {
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 10px;
+  background: #fee2e2;
+  color: #991b1b;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-remove-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.admin-msg {
+  font-size: 13px;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.admin-msg-error {
+  color: #991b1b;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+}
+
+.admin-msg-success {
+  color: #065f46;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+}
+
+.admin-muted {
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .admin-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

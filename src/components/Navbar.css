@@ -90,6 +90,17 @@
   color: #fff;
 }
 
+.nav-link-admin {
+  background: #0f766e;
+  color: #fff;
+  font-weight: 700;
+}
+
+.nav-link-admin:hover {
+  background: #115e59;
+  color: #fff;
+}
+
 .navbar-auth {
   display: flex;
   align-items: center;
