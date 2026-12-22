@@ -90,6 +90,28 @@
   color: #fff;
 }
 
+.nav-link-truefriends-pb {
+  background: #ef4444;
+  color: #fff;
+  font-weight: 700;
+}
+
+.nav-link-truefriends-pb:hover {
+  background: #dc2626;
+  color: #fff;
+}
+
+.nav-link-truefriends-mm {
+  background: #f59e0b;
+  color: #fff;
+  font-weight: 700;
+}
+
+.nav-link-truefriends-mm:hover {
+  background: #d97706;
+  color: #fff;
+}
+
 .nav-link-admin {
   background: #0f766e;
   color: #fff;

@@ -12,7 +12,9 @@ export default function Navbar({ user }) {
   const isLotto = location.pathname.startsWith('/lotto')
   const isAdminRoute = location.pathname.startsWith('/admin')
   const isAdmin = isAdminEmail(user?.email || '')
-  const isTrueFriendsTab = location.pathname === '/lotto/hotgrid' && new URLSearchParams(location.search).get('tab') === 'truefriends'
+  const isTrueFriendsLotto = location.pathname === '/lotto/hotgrid' && new URLSearchParams(location.search).get('tab') === 'truefriends'
+  const isTrueFriendsPB = location.pathname === '/powerball/hotgrid' && new URLSearchParams(location.search).get('tab') === 'truefriends'
+  const isTrueFriendsMM = location.pathname === '/megamillions/hotgrid' && new URLSearchParams(location.search).get('tab') === 'truefriends'
   const [logoutBusy, setLogoutBusy] = useState(false)
 
   async function handleLogout() {
@@ -57,7 +59,7 @@ export default function Navbar({ user }) {
           <>
             <NavLink to="/lotto" end className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'}>Dashboard</NavLink>
             <NavLink to="/lotto/auto" className={({ isActive }) => isActive ? 'nav-link active nav-link-predict' : 'nav-link nav-link-predict'}>🧠 Auto Next</NavLink>
-            <NavLink to="/lotto/hotgrid?tab=truefriends" className={isTrueFriendsTab ? 'nav-link active nav-link-truefriends' : 'nav-link nav-link-truefriends'}>💚 True Friends</NavLink>
+            <NavLink to="/lotto/hotgrid?tab=truefriends" className={isTrueFriendsLotto ? 'nav-link active nav-link-truefriends' : 'nav-link nav-link-truefriends'}>💚 True Friends</NavLink>
             <NavLink to="/lotto/predict" className={({ isActive }) => isActive ? 'nav-link active nav-link-predict' : 'nav-link nav-link-predict'}>Predict</NavLink>
             <NavLink to="/lotto/matrix" className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'}>Matrix</NavLink>
             <NavLink to="/lotto/hotgrid" className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'}>🔥 Hot Grid</NavLink>
@@ -73,6 +75,7 @@ export default function Navbar({ user }) {
         {isPB && (
           <>
             <NavLink to="/powerball" end className={({ isActive }) => isActive ? 'nav-link active nav-link-pb' : 'nav-link nav-link-pb'}>Dashboard</NavLink>
+            <NavLink to="/powerball/hotgrid?tab=truefriends" className={isTrueFriendsPB ? 'nav-link active nav-link-truefriends-pb' : 'nav-link nav-link-truefriends-pb'}>💚 True Friends</NavLink>
             <NavLink to="/powerball/predict" className={({ isActive }) => isActive ? 'nav-link active nav-link-pb' : 'nav-link nav-link-pb'}>🔮 Predict</NavLink>
             <NavLink to="/powerball/beam-predict" className={({ isActive }) => isActive ? 'nav-link active nav-link-pb' : 'nav-link nav-link-pb'}>⚡ Beam</NavLink>
             <NavLink to="/powerball/matrix" className={({ isActive }) => isActive ? 'nav-link active nav-link-pb' : 'nav-link nav-link-pb'}>🗂 Matrix</NavLink>
@@ -85,6 +88,7 @@ export default function Navbar({ user }) {
         {isMM && (
           <>
             <NavLink to="/megamillions" end className={({ isActive }) => isActive ? 'nav-link active nav-link-mm' : 'nav-link nav-link-mm'}>Dashboard</NavLink>
+            <NavLink to="/megamillions/hotgrid?tab=truefriends" className={isTrueFriendsMM ? 'nav-link active nav-link-truefriends-mm' : 'nav-link nav-link-truefriends-mm'}>💚 True Friends</NavLink>
             <NavLink to="/megamillions/predict" className={({ isActive }) => isActive ? 'nav-link active nav-link-mm' : 'nav-link nav-link-mm'}>🔮 Predict</NavLink>
             <NavLink to="/megamillions/beam-predict" className={({ isActive }) => isActive ? 'nav-link active nav-link-mm' : 'nav-link nav-link-mm'}>⚡ Beam</NavLink>
             <NavLink to="/megamillions/matrix" className={({ isActive }) => isActive ? 'nav-link active nav-link-mm' : 'nav-link nav-link-mm'}>🗂 Matrix</NavLink>
