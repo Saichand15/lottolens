@@ -1,0 +1,49 @@
+.pc-wrap { display: flex; flex-direction: column; gap: 12px; color: #1a1a1a; }
+.pc-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; font-size: 13px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; background: #f8fafc; }
+.pc-summary strong { font-size: 16px; }
+.pc-summary .pc-chip { margin-left: 4px; }
+.pc-rules { font-size: 12px; border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px 12px; background: #fff; }
+.pc-rules summary { cursor: pointer; font-weight: 700; color: #334155; }
+.pc-rules ol { margin: 8px 0 2px 18px; display: flex; flex-direction: column; gap: 5px; line-height: 1.5; color: #475569; }
+
+.pc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 12px; align-items: start; }
+.pc-card { border: 1px solid #cbd5e1; border-radius: 12px; padding: 12px; background: #fff; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.pc-card-title { font-size: 12px; font-weight: 800; color: #334155; display: flex; align-items: center; gap: 8px; text-transform: uppercase; letter-spacing: .04em; }
+
+.pc-row { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: start; }
+.pc-row-label { font-size: 11px; font-weight: 700; color: #64748b; padding-top: 4px; }
+.pc-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.pc-chip { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; padding: 2px 6px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; font-weight: 700; background: #fff; color: #1a1a1a; }
+.pc-chip-join { border: 2px solid #15803d; background: #ecfdf3; color: #14532d; }
+.pc-chip-left { border: 2px solid #dc2626; background: #fef2f2; color: #7f1d1d; text-decoration: line-through; }
+
+.pc-block { display: flex; flex-direction: column; gap: 5px; padding-top: 8px; border-top: 1px dashed #cbd5e1; }
+.pc-block-title { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: #334155; }
+.pc-join { color: #15803d; }
+.pc-left { color: #b91c1c; }
+.pc-item { border: 1px solid #dbe3ee; border-radius: 8px; padding: 5px 8px; background: #f8fafc; }
+.pc-item summary { display: flex; align-items: center; gap: 8px; cursor: pointer; flex-wrap: wrap; }
+.pc-num { font-size: 15px; font-weight: 800; color: #0369a1; min-width: 22px; }
+.pc-num-join { color: #15803d; }
+.pc-num-left { color: #b91c1c; }
+.pc-tag { font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: #e2e8f0; color: #334155; white-space: nowrap; }
+.pc-tag-repeat { background: #dbeafe; color: #1d4ed8; text-transform: none; letter-spacing: 0; }
+.pc-place { font-size: 11px; color: #64748b; margin-left: auto; }
+.pc-reason { margin: 6px 0 4px; font-size: 12px; line-height: 1.5; color: #334155; }
+.pc-code { display: block; margin-top: 3px; font-size: 11px; white-space: normal; word-break: break-word; color: #0f172a; background: #eef2f7; border-radius: 6px; padding: 3px 6px; }
+.pc-touched { font-size: 11px; color: #475569; line-height: 1.6; word-break: break-word; }
+.pc-plus { color: #15803d; font-weight: 700; }
+.pc-minus { color: #b91c1c; font-weight: 700; }
+.pc-muted { color: #94a3b8; font-size: 11px; }
+
+.pc-section-title { font-size: 14px; font-weight: 800; color: #1e293b; margin-top: 4px; }
+.pc-forecast { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 2px solid #15803d; border-radius: 14px; background: #f7fdf9; }
+.pc-chip-warn { border: 2px solid #d97706; background: #fffbeb; color: #78350f; }
+.pc-seed-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.pc-seed-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: #334155; }
+.pc-seed-form input { width: 120px; }
+.pc-btn { border: 0; border-radius: 8px; padding: 7px 14px; background: #15803d; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; }
+.pc-btn:hover { background: #166534; }
+.pc-btn-ghost { background: #e2e8f0; color: #334155; }
+.pc-btn-ghost:hover { background: #cbd5e1; }
+.pc-reason .pc-chips { margin-top: 4px; }

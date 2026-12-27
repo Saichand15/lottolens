@@ -86,16 +86,18 @@ function diagonalNeighbors(index, length) {
   return result
 }
 
-function bridgeVariants(cell, maxNumber = 45) {
+function bridgeVariants(cell, maxNumber = 45, stepOverride = null) {
   const variants = []
-  const counts = Number.isInteger(cell.count) && cell.count >= 1 && cell.count <= 5 ? [cell.count] : []
-  const countSteps = counts[0] < 5 ? [counts[0], counts[0] * 10] : [counts[0]]
-  const steps = [10, ...countSteps.filter(step => Number.isInteger(step))]
+  const base = Number.isInteger(stepOverride)
+    ? stepOverride
+    : (Number.isInteger(cell.count) && cell.count >= 1 && cell.count <= 5 ? cell.count : null)
+  const countSteps = base === null ? [] : base < 5 ? [base, base * 10] : [base]
+  const steps = [10, ...countSteps]
   for (const form of forms(cell.number, maxNumber)) {
     for (const step of steps) for (const sign of [1, -1]) {
       const value = form.value + sign * step
       if (value < 1 || value > maxNumber) continue
-      const stepLabel = counts[0] && step === counts[0] ? `${step}s` : String(step)
+      const stepLabel = base && step === base ? `${step}s` : String(step)
       variants.push({ value, label: `${form.label} ${sign === 1 ? '+' : '-'} ${stepLabel}` })
     }
   }
@@ -306,11 +308,15 @@ export function findTriadBridgeMatches(boxes, { maxNumber = 45 } = {}) {
   return matches
 }
 
-export function findSeedIndexedSupportMatches(boxes, { maxNumber = 45 } = {}) {
+// supportStep: undefined = legacy (supporters use their displayed count),
+// 'auto' = supporters use the seed position, 1-5 = that step for source and supporters.
+export function findSeedIndexedSupportMatches(boxes, { maxNumber = 45, supportStep } = {}) {
   const matches = []
   const seen = new Set()
   boxes.forEach((box, position) => {
     const seedIndex = position + 1
+    const sourceStep = Number.isInteger(supportStep) ? supportStep : seedIndex
+    const supporterStep = supportStep === 'auto' ? seedIndex : Number.isInteger(supportStep) ? supportStep : null
     const cells = box.values.map((item, index) => ({
       number: item.n ?? item.number,
       count: item.seedCount,
@@ -325,27 +331,102 @@ export function findSeedIndexedSupportMatches(boxes, { maxNumber = 45 } = {}) {
         ...diagonalNeighbors(source.index, cells.length),
       ])]
       const nearbyCells = nearby.map(index => cells[index]).filter(cell => Number.isInteger(cell?.number))
-      seedIndexVariants(source, seedIndex, maxNumber).forEach(primary => {
+      seedIndexVariants(source, sourceStep, maxNumber).forEach(primary => {
         const supporters = []
         nearbyCells.forEach(cell => {
           if (supporters.some(item => item.cell.index === cell.index)) return
-          const support = bridgeVariants(cell, maxNumber).find(candidate => candidate.value === primary.value)
+          const support = bridgeVariants(cell, maxNumber, supporterStep).find(candidate => candidate.value === primary.value)
           if (support) supporters.push({ cell, formula: `${support.label} = ${primary.value}` })
         })
         if (supporters.length < 2) return
-        const key = `${box.seed}:${seedIndex}:${source.index}:${primary.label}:${primary.value}:${supporters.map(item => item.cell.index).sort((a, b) => a - b).join(',')}`
+        const key = `${box.seed}:${sourceStep}:${source.index}:${primary.label}:${primary.value}:${supporters.map(item => item.cell.index).sort((a, b) => a - b).join(',')}`
         if (seen.has(key)) return
         seen.add(key)
         matches.push({
           number: primary.value,
           seed: box.seed,
-          seedIndex,
+          seedIndex: sourceStep,
           formula: `${primary.label} = ${primary.value}`,
           targetFormula: supporters.map(item => item.formula).join(' | '),
           source,
           supporters: supporters.map(item => item.cell),
         })
       })
+    })
+  })
+  return matches
+}
+
+// Second hop: two touching cells calculate a value that lands on a touching cell
+// (15 - (3 + 2) = 10), then that landing cell's own +/- step gives 9 and 11.
+// Kept deliberately tight (plain numbers or one digit-sum, no reverse/fold, one step size):
+// looser forms make ~25 of 45 numbers "confirmed" in every box.
+export function findSecondHopMatches(boxes, { maxNumber = 45, supportStep } = {}) {
+  const matches = []
+  const seen = new Set()
+  const hopForms = number => {
+    const digits = String(number).split('').map(Number)
+    const sum = digits.reduce((total, digit) => total + digit, 0)
+    const result = [{ value: number, label: String(number), digitSum: false }]
+    if (sum !== number) result.push({ value: sum, label: `(${digits.join(' + ')})`, digitSum: true })
+    return result
+  }
+  boxes.forEach((box, position) => {
+    const cells = box.values.map((item, index) => ({
+      number: item.n ?? item.number,
+      count: item.seedCount,
+      index,
+      row: Math.floor(index / 6) + 1,
+      column: index % 6 + 1,
+    }))
+    // Default (no step chosen) follows the landing cell's displayed s-count, like the strict list does.
+    const stepFor = target => {
+      if (Number.isInteger(supportStep)) return supportStep
+      if (supportStep === 'auto') return position + 1
+      return Number.isInteger(target.count) && target.count >= 1 && target.count <= 5 ? target.count : position + 1
+    }
+    cells.forEach((left, leftIndex) => {
+      if (!Number.isInteger(left.number)) return
+      for (const rightIndex of neighbors(leftIndex, cells.length).filter(index => index > leftIndex)) {
+        const right = cells[rightIndex]
+        if (!Number.isInteger(right.number)) continue
+        const targets = new Set([...neighbors(leftIndex, cells.length), ...neighbors(rightIndex, cells.length)])
+        targets.delete(leftIndex)
+        targets.delete(rightIndex)
+        for (const a of hopForms(left.number)) for (const b of hopForms(right.number)) {
+          if (a.digitSum && b.digitSum) continue
+          const calculations = [
+            { value: a.value + b.value, formula: `${a.label} + ${b.label} = ${a.value + b.value}` },
+            { value: a.value - b.value, formula: `${a.label} - ${b.label} = ${a.value - b.value}` },
+            { value: b.value - a.value, formula: `${b.label} - ${a.label} = ${b.value - a.value}` },
+          ]
+          for (const calculation of calculations) {
+            if (calculation.value < 1 || calculation.value > maxNumber) continue
+            for (const targetIndex of targets) {
+              const target = cells[targetIndex]
+              if (target.number !== calculation.value) continue
+              const step = stepFor(target)
+              for (const sign of [1, -1]) {
+                const output = target.number + sign * step
+                if (output < 1 || output > maxNumber) continue
+                const key = `${box.seed}:${output}:${left.index}:${right.index}:${target.index}:${calculation.formula}:${sign}`
+                if (seen.has(key)) continue
+                seen.add(key)
+                matches.push({
+                  number: output,
+                  seed: box.seed,
+                  seedIndex: step,
+                  hop: true,
+                  formula: calculation.formula,
+                  targetFormula: `${target.number} ${sign === 1 ? '+' : '-'} ${step}s = ${output}`,
+                  source: target,
+                  supporters: [left, right],
+                })
+              }
+            }
+          }
+        }
+      }
     })
   })
   return matches
@@ -547,7 +628,7 @@ function asOfPuzzleBoxes(history, windowSize, directions, buildBoxes) {
   return builder(window, window.length - 1, directions, history.slice(-5))
 }
 
-export function analyzePuzzleBoxes(boxes, { maxNumber = 45 } = {}) {
+export function analyzePuzzleBoxes(boxes, { maxNumber = 45, supportStep } = {}) {
   const evidence = new Map()
   const entryFor = number => {
     if (!evidence.has(number)) evidence.set(number, {
@@ -602,7 +683,7 @@ export function analyzePuzzleBoxes(boxes, { maxNumber = 45 } = {}) {
     entry.triadSeeds.add(match.seed)
     if (entry.triadMatches.filter(item => item.seed === match.seed).length < 10) entry.triadMatches.push(match)
   })
-  findSeedIndexedSupportMatches(boxes, { maxNumber }).forEach(match => {
+  findSeedIndexedSupportMatches(boxes, { maxNumber, supportStep }).forEach(match => {
     const entry = entryFor(match.number)
     entry.seedIndexSeeds.add(match.seed)
     if (entry.seedIndexMatches.filter(item => item.seed === match.seed).length < 10) entry.seedIndexMatches.push(match)

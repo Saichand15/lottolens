@@ -5,10 +5,11 @@ import { computeLaserHits } from '../utils/predictionEngine'
 import { buildTransitionMatrix, buildCoOccurrence, buildGapMap } from '../utils/dataUtils'
 import { analyzePuzzleLShapes } from '../utils/puzzleLShapes'
 import { splitPairDigits, buildTouchDigitOverlap, getCapturePool, rankRepeatCaptures, buildPuzzleBoxes } from '../utils/puzzleCapture'
-import { analyzePuzzleBrain, analyzePuzzleBoxes, buildPuzzleBoxCloseFriends } from '../utils/puzzleBrain'
+import { analyzePuzzleBrain, analyzePuzzleBoxes, buildPuzzleBoxCloseFriends, findSecondHopMatches } from '../utils/puzzleBrain'
 import LaserLayer from '../components/LaserLayer'
 import PuzzleCompare from '../components/PuzzleCompare'
 import PuzzleBrainEvidence from '../components/PuzzleBrainEvidence'
+import PuzzleChanges from '../components/PuzzleChanges'
 import NeighborAgreement from '../components/NeighborAgreement'
 import './HotGrid.css'
 
@@ -17,6 +18,13 @@ const MAXN    = 45
 const CELL_W  = 18
 const CELL_H  = 20
 const LABEL_W = 140
+const LOTTO_FORECAST_RELIABILITY = [
+  'Measured on LottoLens D264-D563 (300 draws, 1,500 puzzles): rebuilding the real next puzzle from these rules matched it exactly every time the puzzle was under the 20-number cap.',
+  'Locked-in numbers stayed 98% of the time and locked-in joiners really joined 90% of the time (1,420 cases). The misses are numbers cut by the 20-number cap once D+1 adds its own numbers.',
+  '"Joins only if drawn" is decided by the lottery. Almost every number qualifies, so that list does not narrow anything down.',
+  'Caution: numbers locked into puzzles of all 5 seeds were drawn next 11.0% of the time, the same as any number (11.1%). The forecast predicts the puzzle, not the lottery draw.',
+]
+
 const BRAIN_DEFAULT_TUNING = {
   self: 2.4,
   digitSum: 2.0,
@@ -352,6 +360,7 @@ export default function HotGrid() {
   const [activeDir, setActiveDir] = useState({ NE: true, NW: true, SE: true, SW: true })
   const [panelOpen, setPanelOpen] = useState(false)
   const [sideTab,   setSideTab]   = useState(initialSideTab)
+  const [trueStep, setTrueStep] = useState('default')
   const [historyDir, setHistoryDir] = useState('SW')
   const [manualStepInput, setManualStepInput] = useState('')
   const [pairStepInput, setPairStepInput] = useState('24,27')
@@ -691,7 +700,7 @@ export default function HotGrid() {
   const pairCalcData = useMemo(() => buildDigitPairCalculator(pairInputValue, MAXN), [pairInputValue])
   const touchDigitData = useMemo(() => buildTouchDigitOverlap(laserHits, activeDir, allDraws.slice(-5)), [laserHits, activeDir, allDraws])
 
-  const showPuzzleOverview = panelOpen && selectedNumber != null && (sideTab === 'puzzles' || sideTab === 'compare' || sideTab === 'truefriends')
+  const showPuzzleOverview = panelOpen && selectedNumber != null && (sideTab === 'puzzles' || sideTab === 'compare' || sideTab === 'truefriends' || sideTab === 'changes')
   const puzzleDataVisible = panelOpen && selectedNumber != null && (sideTab === 'puzzles' || sideTab === 'compare' || sideTab === 'brain' || sideTab === 'truefriends')
   const puzzleDrawNumber = puzzleDraw === 'latest' ? allDraws.length : Number(puzzleDraw)
   const puzzleOverview = useMemo(() => {
@@ -772,7 +781,8 @@ export default function HotGrid() {
   }, [puzzleOverview.boxes, puzzleCloseFriends])
 
   const trueSatisfiedBySeed = useMemo(() => {
-    const evidence = analyzePuzzleBoxes(puzzleOverview.boxes)
+    const supportStep = trueStep === 'default' ? undefined : trueStep === 'auto' ? 'auto' : Number(trueStep)
+    const evidence = analyzePuzzleBoxes(puzzleOverview.boxes, { supportStep })
     return puzzleOverview.boxes.map(box => {
       const items = evidence
         .map(item => {
@@ -816,7 +826,27 @@ export default function HotGrid() {
           a.number - b.number)
       return { seed: box.seed, values: box.values, items }
     })
-  }, [puzzleOverview.boxes])
+  }, [puzzleOverview.boxes, trueStep])
+
+  const secondHopBySeed = useMemo(() => {
+    const supportStep = trueStep === 'default' ? undefined : trueStep === 'auto' ? 'auto' : Number(trueStep)
+    const hops = findSecondHopMatches(puzzleOverview.boxes, { supportStep })
+    return puzzleOverview.boxes.map(box => {
+      const strictNumbers = new Set((trueSatisfiedBySeed.find(seedInfo => seedInfo.seed === box.seed)?.items || []).map(item => item.number))
+      const byNumber = new Map()
+      hops.filter(match => match.seed === box.seed).forEach(match => {
+        const entry = byNumber.get(match.number) || { number: match.number, step: match.seedIndex, paths: [], strict: strictNumbers.has(match.number) }
+        entry.paths.push(match)
+        byNumber.set(match.number, entry)
+      })
+      return {
+        seed: box.seed,
+        items: [...byNumber.values()]
+          .sort((a, b) => Number(b.strict) - Number(a.strict) || b.paths.length - a.paths.length || a.number - b.number)
+          .slice(0, 12),
+      }
+    })
+  }, [puzzleOverview.boxes, trueStep, trueSatisfiedBySeed])
 
   const trueSatisfiedSummary = useMemo(() => {
     const byNumber = new Map()
@@ -913,6 +943,17 @@ export default function HotGrid() {
                 }).reverse()}
               </select>
             </label>
+  )
+
+  const trueStepSelector = (
+    <label className="hg-puzzle-draw-label">
+      Step
+      <select className="hg-history-input" value={trueStep} onChange={event => setTrueStep(event.target.value)}>
+        <option value="default">Default (cell's own 1s + seed step)</option>
+        <option value="auto">Seed step on every cell (seed 2 = 2s...)</option>
+        {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n}s{n < 5 ? ` / ${n * 10}` : ''} in every seed</option>)}
+      </select>
+    </label>
   )
 
   const neighborCheck = !!allDraws.length && <NeighborAgreement key={puzzleDrawNumber} draws={allDraws}
@@ -1261,6 +1302,7 @@ export default function HotGrid() {
                   { key: 'capture', label: `Repeat Capture ${repeatStrong.length ? `(${repeatStrong.length})` : ''}` },
                   { key: 'puzzles', label: 'All Puzzle Values' },
                   { key: 'truefriends', label: 'True Friends' },
+                  { key: 'changes', label: 'What Changed' },
                   { key: 'history', label: 'Step History' },
                   { key: 'pair', label: 'Digit Calc' },
                   { key: 'ai', label: 'AI Analyzer' },
@@ -1281,12 +1323,16 @@ export default function HotGrid() {
                 <section className="hg-puzzle-overview" aria-label="True satisfied puzzle friends">
                   <div className="hg-puzzle-toolbar">
                     <h2 className="hg-analysis-title">True Satisfied Puzzle Friends {draws.length > 0 && `- D${puzzleDrawNumber}`}</h2>
-                    {puzzleDrawSelector}
+                    <div className="hg-puzzle-toolbar-controls">
+                      {puzzleDrawSelector}
+                      {trueStepSelector}
+                    </div>
                   </div>
                   {neighborCheck}
                   <p className="hg-history-note">
                     Strict filter only: must pass seed-index rule for that seed (1/10, 2/20, ... 5), plus extra same-seed corroboration.
-                    This hides weaker dummy-style friends and keeps only strong satisfied proofs.
+                    Supporting cells must touch (beside, above, below). The Step selector can force 1s / 2s / 3s... on every cell (Default keeps each cell's own displayed s-count plus the seed step).
+                    This hides weaker dummy-style friends and keeps only strong satisfied proofs. Second-hop results (15 - (3 + 2) = 10, then 10 - 1s = 9) are listed separately under each seed.
                   </p>
                   {!draws.length ? (
                     <p className="hg-tab-empty">No draws available.</p>
@@ -1342,11 +1388,40 @@ export default function HotGrid() {
                                 ))}
                               </div>
                             ) : <p className="hg-tab-empty">No strict true friends in this seed.</p>}
+                            {!!secondHopBySeed.find(hop => hop.seed === seedInfo.seed)?.items.length && (
+                              <details className="hg-puzzle-friends">
+                                <summary className="hg-history-examples-title hg-hop-summary">Second hop ({secondHopBySeed.find(hop => hop.seed === seedInfo.seed).items.length}) - pair lands on a cell, then cell +/- step</summary>
+                                <div className="hg-puzzle-friend-list">
+                                  {secondHopBySeed.find(hop => hop.seed === seedInfo.seed).items.map(item => (
+                                    <details key={`hop-${seedInfo.seed}-${item.number}`} className="hg-puzzle-friend-card">
+                                      <summary>
+                                        <span className="hg-capture-num">{item.number}</span>
+                                        <span className="hg-history-note">{item.paths.length} path{item.paths.length === 1 ? '' : 's'} · {item.step}s{item.strict ? ' · also a strict true friend' : ''}</span>
+                                      </summary>
+                                      <div className="hg-puzzle-friend-proofs">
+                                        {item.paths.slice(0, 4).map((path, index) => <code key={`hop-${seedInfo.seed}-${item.number}-${index}`}>{path.formula} -&gt; {path.targetFormula}</code>)}
+                                      </div>
+                                    </details>
+                                  ))}
+                                </div>
+                              </details>
+                            )}
                           </article>
                         ))}
                       </div>
                     </>
                   )}
+                </section>
+              )}
+              {sideTab === 'changes' && showPuzzleOverview && (
+                <section className="hg-puzzle-overview" aria-label="What changed since the previous draw">
+                  <div className="hg-puzzle-toolbar">
+                    <h2 className="hg-analysis-title">What Changed Since Last Draw {draws.length > 0 && `- D${puzzleDrawNumber - 1} to D${puzzleDrawNumber}`}</h2>
+                    <div className="hg-puzzle-toolbar-controls">
+                      {puzzleDrawSelector}
+                    </div>
+                  </div>
+                  <PuzzleChanges draws={allDraws} drawNumber={puzzleDrawNumber} windowSize={window_} directions={activeDir} reliability={LOTTO_FORECAST_RELIABILITY} />
                 </section>
               )}
               {sideTab === 'compare' && showPuzzleOverview && (

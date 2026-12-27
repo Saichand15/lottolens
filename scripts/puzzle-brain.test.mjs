@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { scanAsOfDraw, scanNeighborAgreement } from '../src/utils/neighborAgreement.js'
 import { evaluateProofLearner } from '../src/utils/puzzleProofLearner.js'
-import { analyzePuzzleBrain, analyzePuzzleBoxes, buildPuzzleBoxCloseFriends, findCarryChainMatches, findCountCalculations, findDerivedNeighborMatches, findPuzzlePatternMatches, findSeedIndexedSupportMatches, findSeedStepMatches, findTriadBridgeMatches, rankPatternEvidence } from '../src/utils/puzzleBrain.js'
+import { analyzePuzzleBrain, analyzePuzzleBoxes, buildPuzzleBoxCloseFriends, findCarryChainMatches, findCountCalculations, findDerivedNeighborMatches, findPuzzlePatternMatches, findSecondHopMatches, findSeedIndexedSupportMatches, findSeedStepMatches, findTriadBridgeMatches, rankPatternEvidence } from '../src/utils/puzzleBrain.js'
 
 const box = (seed, values) => ({ seed, values: values.map(n => ({ n, seedCount: 1 })) })
 const directions = { NE: true, NW: true, SE: true, SW: true }
@@ -231,6 +231,30 @@ test('finds seed-index bridge with two nearby confirmations and filters fake sin
     match.targetFormula.includes('24 + 1s = 25') &&
     match.targetFormula.includes('26 - 1s = 25')))
   assert.ok(!matches.some(match => match.number === 15 && match.targetFormula.includes('5 + 10 = 15') && !match.targetFormula.includes('|')))
+})
+
+test('second hop: 15 - (3 + 2) = 10 lands on touching 10, so 10 -/+ 1s gives 9 and 11', () => {
+  const values = [10, 12, 13, 5, 6, 16, 15, 20, 21, 31, 4, 22, 32, 25, 30, 37, 28].map(n => ({ n, seedCount: 1 }))
+  const matches = findSecondHopMatches([{ seed: 10, values }])
+  const nine = matches.find(match => match.number === 9 && match.formula.startsWith('15 - (3 + 2) = 10'))
+  assert.ok(nine)
+  assert.equal(nine.targetFormula, '10 - 1s = 9')
+  assert.deepEqual(nine.supporters.map(cell => cell.number), [15, 32])
+  assert.ok(matches.some(match => match.number === 11 && match.targetFormula === '10 + 1s = 11'))
+  assert.ok(!matches.some(match => match.supporters.some(cell => cell.number === 37) && match.supporters.some(cell => cell.number === 10)))
+})
+
+test('supportStep makes second-seed supporters use 2s/20 instead of the displayed 1s', () => {
+  const box = values => ({ seed: 12, values: values.map(n => ({ n, seedCount: 1 })) })
+  // 20 - 2 = 18 is only supported by 16 + 2 and 20 - 2 when supporters use the seed step (2s)
+  const boxes = [
+    { seed: 1, values: [{ n: 9, seedCount: 1 }] },
+    box([20, 16, 17, 24]),
+  ]
+  const legacy = findSeedIndexedSupportMatches(boxes).filter(match => match.seed === 12 && match.number === 18)
+  const auto = findSeedIndexedSupportMatches(boxes, { supportStep: 'auto' }).filter(match => match.seed === 12 && match.number === 18)
+  assert.equal(legacy.length, 0)
+  assert.ok(auto.length > 0)
 })
 
 test('finds carry-chain proof (37 + carry(7) = 44 with nearby 43 + 1s = 44)', () => {

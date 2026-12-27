@@ -3,16 +3,32 @@ import { useLocation } from 'react-router-dom'
 import NeighborAgreement from '../../components/NeighborAgreement'
 import { buildTransitionMatrix, buildCoOccurrence, buildGapMap } from '../../utils/dataUtils'
 import { analyzePuzzleLShapes } from '../../utils/puzzleLShapes'
-import { analyzePuzzleBrain, analyzePuzzleBoxes, buildPuzzleBoxCloseFriends } from '../../utils/puzzleBrain'
+import { analyzePuzzleBrain, analyzePuzzleBoxes, buildPuzzleBoxCloseFriends, findSecondHopMatches } from '../../utils/puzzleBrain'
 import LaserLayer from '../../components/LaserLayer'
 import PuzzleCompare from '../../components/PuzzleCompare'
 import PuzzleBrainEvidence from '../../components/PuzzleBrainEvidence'
+import PuzzleChanges from '../../components/PuzzleChanges'
 import '../HotGrid.css'
 
 const WINDOW_OPTIONS = [20, 50, 100, 200, 'ALL']
 const CELL_W  = 18
 const CELL_H  = 20
 const LABEL_W = 140
+
+const FORECAST_RELIABILITY = {
+  Powerball: [
+    'Measured on PowerLens D1097-D1396 (300 draws): rebuilding the real next puzzle from these rules matched it exactly every time the puzzle was under the 20-number cap.',
+    'Locked-in numbers stayed 94% of the time and locked-in joiners really joined 85% of the time (2,837 cases). The misses are numbers cut by the 20-number cap once D+1 adds its own numbers.',
+    '"Joins only if drawn" is decided by the lottery. Almost every number qualifies, so that list does not narrow anything down.',
+    'Caution: numbers locked into puzzles of all 5 seeds were drawn next 7.7% of the time versus 7.2% for any number. The forecast predicts the puzzle, not the lottery draw.',
+  ],
+  'Mega Millions': [
+    'Measured on MegaLens D657-D956 (300 draws): rebuilding the real next puzzle from these rules matched it exactly every time the puzzle was under the 20-number cap.',
+    'Locked-in numbers stayed 93% of the time and locked-in joiners really joined 82% of the time (2,940 cases). The misses are numbers cut by the 20-number cap once D+1 adds its own numbers.',
+    '"Joins only if drawn" is decided by the lottery. Almost every number qualifies, so that list does not narrow anything down.',
+    'Caution: numbers locked into puzzles of all 5 seeds were drawn next 6.3% of the time versus 7.1% for any number. The forecast predicts the puzzle, not the lottery draw.',
+  ],
+}
 
 function uniqSorted(nums) {
   return [...new Set(nums)].sort((a, b) => a - b)
@@ -410,6 +426,7 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
   const [activeDir, setActiveDir] = useState({ NE: true, NW: true, SE: true, SW: true })
   const [panelOpen, setPanelOpen] = useState(false)
   const [sideTab,   setSideTab]   = useState(initialSideTab)  // 'touch' | 'math' | 'capture' | 'history' | 'pair' | 'ai' | 'puzzles' | 'compare' | 'brain' | 'stats'
+  const [trueStep, setTrueStep] = useState('default')
   const [historyDir, setHistoryDir] = useState('SW')
   const [manualStepInput, setManualStepInput] = useState('')
   const [pairStepInput, setPairStepInput] = useState('24,27')
@@ -727,7 +744,7 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
   const pairCalcData = useMemo(() => buildDigitPairCalculator(pairInputValue, MAXN), [pairInputValue])
   const touchDigitData = useMemo(() => buildTouchDigitOverlap(laserHits, activeDir, allDraws.slice(-5)), [laserHits, activeDir, allDraws])
   const puzzleDataVisible = panelOpen && selectedNumber != null && (sideTab === 'puzzles' || sideTab === 'compare' || sideTab === 'brain' || sideTab === 'truefriends')
-  const showPuzzleOverview = panelOpen && selectedNumber != null && (sideTab === 'puzzles' || sideTab === 'compare' || sideTab === 'truefriends')
+  const showPuzzleOverview = panelOpen && selectedNumber != null && (sideTab === 'puzzles' || sideTab === 'compare' || sideTab === 'truefriends' || sideTab === 'changes')
   const puzzleDrawNumber = puzzleDraw === 'latest' ? allDraws.length : Number(puzzleDraw)
 
   const puzzleOverview = useMemo(() => {
@@ -803,7 +820,8 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
   }, [puzzleOverview.boxes, puzzleCloseFriends])
 
   const trueSatisfiedBySeed = useMemo(() => {
-    const evidence = analyzePuzzleBoxes(puzzleOverview.boxes, { maxNumber: MAXN })
+    const supportStep = trueStep === 'default' ? undefined : trueStep === 'auto' ? 'auto' : Number(trueStep)
+    const evidence = analyzePuzzleBoxes(puzzleOverview.boxes, { maxNumber: MAXN, supportStep })
     return puzzleOverview.boxes.map(box => {
       const items = evidence
         .map(item => {
@@ -847,7 +865,27 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
           a.number - b.number)
       return { seed: box.seed, values: box.values, items }
     })
-  }, [puzzleOverview.boxes])
+  }, [puzzleOverview.boxes, trueStep])
+
+  const secondHopBySeed = useMemo(() => {
+    const supportStep = trueStep === 'default' ? undefined : trueStep === 'auto' ? 'auto' : Number(trueStep)
+    const hops = findSecondHopMatches(puzzleOverview.boxes, { maxNumber: MAXN, supportStep })
+    return puzzleOverview.boxes.map(box => {
+      const strictNumbers = new Set((trueSatisfiedBySeed.find(seedInfo => seedInfo.seed === box.seed)?.items || []).map(item => item.number))
+      const byNumber = new Map()
+      hops.filter(match => match.seed === box.seed).forEach(match => {
+        const entry = byNumber.get(match.number) || { number: match.number, step: match.seedIndex, paths: [], strict: strictNumbers.has(match.number) }
+        entry.paths.push(match)
+        byNumber.set(match.number, entry)
+      })
+      return {
+        seed: box.seed,
+        items: [...byNumber.values()]
+          .sort((a, b) => Number(b.strict) - Number(a.strict) || b.paths.length - a.paths.length || a.number - b.number)
+          .slice(0, 12),
+      }
+    })
+  }, [puzzleOverview.boxes, trueStep, trueSatisfiedBySeed, MAXN])
 
   const trueSatisfiedSummary = useMemo(() => {
     const byNumber = new Map()
@@ -951,6 +989,17 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
           const number = idx + 1
           return <option key={number} value={number}>D{number} - {draw.join(', ')}</option>
         }).reverse()}
+      </select>
+    </label>
+  )
+
+  const trueStepSelector = (
+    <label className="hg-puzzle-draw-label">
+      Step
+      <select className="hg-history-input" value={trueStep} onChange={event => setTrueStep(event.target.value)}>
+        <option value="default">Default (cell's own 1s + seed step)</option>
+        <option value="auto">Seed step on every cell (seed 2 = 2s...)</option>
+        {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n}s{n < 5 ? ` / ${n * 10}` : ''} in every seed</option>)}
       </select>
     </label>
   )
@@ -1152,6 +1201,7 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                   { key: 'ai', label: 'AI Analyzer' },
                   { key: 'puzzles', label: 'All Puzzle Values' },
                   { key: 'truefriends', label: 'True Friends' },
+                  { key: 'changes', label: 'What Changed' },
                   { key: 'compare', label: 'Compare' },
                   { key: 'brain', label: 'AI Brain' },
                   { key: 'stats', label: 'Stats' },
@@ -1767,12 +1817,16 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                 <section className="hg-puzzle-overview" aria-label="True satisfied puzzle friends">
                   <div className="hg-puzzle-toolbar">
                     <h2 className="hg-analysis-title">True Satisfied Puzzle Friends {draws.length > 0 && `- D${puzzleDrawNumber}`}</h2>
-                    {puzzleDrawSelector}
+                    <div className="hg-puzzle-toolbar-controls">
+                      {puzzleDrawSelector}
+                      {trueStepSelector}
+                    </div>
                   </div>
                   {neighborCheck}
                   <p className="hg-history-note">
                     Strict filter only: must pass seed-index rule for that seed (1/10, 2/20, ... 5), plus extra same-seed corroboration.
-                    This hides weaker dummy-style friends and keeps only strong satisfied proofs.
+                    Supporting cells must touch (beside, above, below). The Step selector can force 1s / 2s / 3s... on every cell (Default keeps each cell's own displayed s-count plus the seed step).
+                    This hides weaker dummy-style friends and keeps only strong satisfied proofs. Second-hop results (15 - (3 + 2) = 10, then 10 - 1s = 9) are listed separately under each seed.
                   </p>
                   {!draws.length ? (
                     <p className="hg-tab-empty">No draws available.</p>
@@ -1828,6 +1882,24 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                                 ))}
                               </div>
                             ) : <p className="hg-tab-empty">No strict true friends in this seed.</p>}
+                            {!!secondHopBySeed.find(hop => hop.seed === seedInfo.seed)?.items.length && (
+                              <details className="hg-puzzle-friends">
+                                <summary className="hg-history-examples-title hg-hop-summary">Second hop ({secondHopBySeed.find(hop => hop.seed === seedInfo.seed).items.length}) - pair lands on a cell, then cell +/- step</summary>
+                                <div className="hg-puzzle-friend-list">
+                                  {secondHopBySeed.find(hop => hop.seed === seedInfo.seed).items.map(item => (
+                                    <details key={`hop-${seedInfo.seed}-${item.number}`} className="hg-puzzle-friend-card">
+                                      <summary>
+                                        <span className="hg-capture-num">{item.number}</span>
+                                        <span className="hg-history-note">{item.paths.length} path{item.paths.length === 1 ? '' : 's'} · {item.step}s{item.strict ? ' · also a strict true friend' : ''}</span>
+                                      </summary>
+                                      <div className="hg-puzzle-friend-proofs">
+                                        {item.paths.slice(0, 4).map((path, index) => <code key={`hop-${seedInfo.seed}-${item.number}-${index}`}>{path.formula} -&gt; {path.targetFormula}</code>)}
+                                      </div>
+                                    </details>
+                                  ))}
+                                </div>
+                              </details>
+                            )}
                           </article>
                         ))}
                       </div>
@@ -1836,6 +1908,17 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                 </section>
               )}
 
+              {sideTab === 'changes' && (
+                <section className="hg-puzzle-overview" aria-label="What changed since the previous draw">
+                  <div className="hg-puzzle-toolbar">
+                    <h2 className="hg-analysis-title">What Changed Since Last Draw {draws.length > 0 && `- D${puzzleDrawNumber - 1} to D${puzzleDrawNumber}`}</h2>
+                    <div className="hg-puzzle-toolbar-controls">
+                      {puzzleDrawSelector}
+                    </div>
+                  </div>
+                  <PuzzleChanges draws={allDraws} drawNumber={puzzleDrawNumber} windowSize={window_} directions={activeDir} buildBoxes={buildBoxes} maxNumber={MAXN} reliability={FORECAST_RELIABILITY[gameName]} />
+                </section>
+              )}
               {sideTab === 'compare' && (
                 <section className="hg-step-history-panel">
                   {puzzleDrawSelector}
