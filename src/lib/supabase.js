@@ -444,17 +444,31 @@ function normalizeP3Draw(raw) {
   const fireInput = Number(raw?.fire)
   if (!Number.isInteger(fireInput)) return null
 
-  // Accept both storage/raw digits (0–9) and already-normalized digits (1–10).
+  const isMarkedNormalized = raw?._normalized === true
+
+  if (isMarkedNormalized) {
+    if (numbersInput.some(n => n < 1 || n > 10) || fireInput < 1 || fireInput > 10) return null
+    return {
+      id,
+      numbers: numbersInput,
+      fire: fireInput,
+      date: toIsoDateFromUs(raw?.date ?? raw?.draw_date),
+      session: raw?.session === 'evening' ? 'evening' : 'midday',
+      _normalized: true
+    }
+  }
+
+  // Source rows from JSON/Supabase/localStorage are raw digits (0–9).
   const isRawDigits = numbersInput.every(n => n >= 0 && n <= 9) && fireInput >= 0 && fireInput <= 9
-  const isNormalizedDigits = numbersInput.every(n => n >= 1 && n <= 10) && fireInput >= 1 && fireInput <= 10
-  if (!isRawDigits && !isNormalizedDigits) return null
+  if (!isRawDigits) return null
 
   return {
     id,
-    numbers: isRawDigits ? numbersInput.map(n => n + 1) : numbersInput,
-    fire: isRawDigits ? fireInput + 1 : fireInput,
+    numbers: numbersInput.map(n => n + 1),
+    fire: fireInput + 1,
     date: toIsoDateFromUs(raw?.date ?? raw?.draw_date),
-    session: raw?.session === 'evening' ? 'evening' : 'midday'
+    session: raw?.session === 'evening' ? 'evening' : 'midday',
+    _normalized: true
   }
 }
 
@@ -510,6 +524,8 @@ function mergeP3Draws(...drawLists) {
 }
 
 export async function fetchAllP3Draws() {
+  if (_p3DrawsCache) return _p3DrawsCache
+
   let fileDraws = []
   try {
     const res = await fetch('/all_pick3_draws.json')
