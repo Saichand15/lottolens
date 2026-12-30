@@ -436,19 +436,23 @@ function normalizeP3Draw(raw) {
   const id = Number(raw?.id ?? raw?.draw_number)
   if (!id || id < 1) return null
 
-  const numbersRaw = Array.isArray(raw?.numbers)
+  const numbersInput = Array.isArray(raw?.numbers)
     ? raw.numbers.map(Number)
     : [raw?.n1, raw?.n2, raw?.n3].map(Number)
+  if (numbersInput.length !== 3 || numbersInput.some(n => !Number.isInteger(n))) return null
 
-  if (numbersRaw.length !== 3 || numbersRaw.some(n => !Number.isInteger(n) || n < 0 || n > 9)) return null
+  const fireInput = Number(raw?.fire)
+  if (!Number.isInteger(fireInput)) return null
 
-  const fireRaw = Number(raw?.fire)
-  if (!Number.isInteger(fireRaw) || fireRaw < 0 || fireRaw > 9) return null
+  // Accept both storage/raw digits (0–9) and already-normalized digits (1–10).
+  const isRawDigits = numbersInput.every(n => n >= 0 && n <= 9) && fireInput >= 0 && fireInput <= 9
+  const isNormalizedDigits = numbersInput.every(n => n >= 1 && n <= 10) && fireInput >= 1 && fireInput <= 10
+  if (!isRawDigits && !isNormalizedDigits) return null
 
   return {
     id,
-    numbers: numbersRaw.map(n => n + 1),
-    fire: fireRaw + 1,
+    numbers: isRawDigits ? numbersInput.map(n => n + 1) : numbersInput,
+    fire: isRawDigits ? fireInput + 1 : fireInput,
     date: toIsoDateFromUs(raw?.date ?? raw?.draw_date),
     session: raw?.session === 'evening' ? 'evening' : 'midday'
   }
