@@ -1,0 +1,552 @@
+[
+  {
+    "id": 1,
+    "date": "12-05-2026",
+    "session": "midday",
+    "numbers": [
+      5,
+      8,
+      9
+    ],
+    "fire": 2
+  },
+  {
+    "id": 2,
+    "date": "12-05-2026",
+    "session": "evening",
+    "numbers": [
+      4,
+      5,
+      7
+    ],
+    "fire": 9
+  },
+  {
+    "id": 3,
+    "date": "12-06-2026",
+    "session": "midday",
+    "numbers": [
+      3,
+      8,
+      3
+    ],
+    "fire": 2
+  },
+  {
+    "id": 4,
+    "date": "12-06-2026",
+    "session": "evening",
+    "numbers": [
+      6,
+      9,
+      2
+    ],
+    "fire": 6
+  },
+  {
+    "id": 5,
+    "date": "12-07-2026",
+    "session": "midday",
+    "numbers": [
+      2,
+      6,
+      6
+    ],
+    "fire": 5
+  },
+  {
+    "id": 6,
+    "date": "12-07-2026",
+    "session": "evening",
+    "numbers": [
+      0,
+      5,
+      0
+    ],
+    "fire": 7
+  },
+  {
+    "id": 7,
+    "date": "12-08-2026",
+    "session": "midday",
+    "numbers": [
+      7,
+      1,
+      4
+    ],
+    "fire": 0
+  },
+  {
+    "id": 8,
+    "date": "12-08-2026",
+    "session": "evening",
+    "numbers": [
+      5,
+      6,
+      3
+    ],
+    "fire": 0
+  },
+  {
+    "id": 9,
+    "date": "12-09-2026",
+    "session": "midday",
+    "numbers": [
+      1,
+      2,
+      7
+    ],
+    "fire": 9
+  },
+  {
+    "id": 10,
+    "date": "12-09-2026",
+    "session": "evening",
+    "numbers": [
+      0,
+      1,
+      7
+    ],
+    "fire": 5
+  },
+  {
+    "id": 11,
+    "date": "12-10-2026",
+    "session": "midday",
+    "numbers": [
+      7,
+      0,
+      3
+    ],
+    "fire": 3
+  },
+  {
+    "id": 12,
+    "date": "12-10-2026",
+    "session": "evening",
+    "numbers": [
+      2,
+      6,
+      7
+    ],
+    "fire": 8
+  },
+  {
+    "id": 13,
+    "date": "12-11-2026",
+    "session": "midday",
+    "numbers": [
+      7,
+      6,
+      2
+    ],
+    "fire": 4
+  },
+  {
+    "id": 14,
+    "date": "12-11-2026",
+    "session": "evening",
+    "numbers": [
+      7,
+      7,
+      9
+    ],
+    "fire": 0
+  },
+  {
+    "id": 15,
+    "date": "12-12-2026",
+    "session": "midday",
+    "numbers": [
+      7,
+      7,
+      5
+    ],
+    "fire": 7
+  },
+  {
+    "id": 16,
+    "date": "12-12-2026",
+    "session": "evening",
+    "numbers": [
+      2,
+      8,
+      6
+    ],
+    "fire": 4
+  },
+  {
+    "id": 17,
+    "date": "12-13-2026",
+    "session": "midday",
+    "numbers": [
+      6,
+      1,
+      2
+    ],
+    "fire": 5
+  },
+  {
+    "id": 18,
+    "date": "12-13-2026",
+    "session": "evening",
+    "numbers": [
+      7,
+      1,
+      2
+    ],
+    "fire": 3
+  },
+  {
+    "id": 19,
+    "date": "12-14-2026",
+    "session": "midday",
+    "numbers": [
+      9,
+      4,
+      8
+    ],
+    "fire": 8
+  },
+  {
+    "id": 20,
+    "date": "12-14-2026",
+    "session": "evening",
+    "numbers": [
+      0,
+      8,
+      4
+    ],
+    "fire": 8
+  },
+  {
+    "id": 21,
+    "date": "12-15-2026",
+    "session": "midday",
+    "numbers": [
+      9,
+      9,
+      8
+    ],
+    "fire": 9
+  },
+  {
+    "id": 22,
+    "date": "12-15-2026",
+    "session": "evening",
+    "numbers": [
+      6,
+      5,
+      7
+    ],
+    "fire": 8
+  },
+  {
+    "id": 23,
+    "date": "12-16-2026",
+    "session": "midday",
+    "numbers": [
+      0,
+      2,
+      5
+    ],
+    "fire": 2
+  },
+  {
+    "id": 24,
+    "date": "12-16-2026",
+    "session": "evening",
+    "numbers": [
+      1,
+      9,
+      2
+    ],
+    "fire": 1
+  },
+  {
+    "id": 25,
+    "date": "12-17-2026",
+    "session": "midday",
+    "numbers": [
+      4,
+      7,
+      3
+    ],
+    "fire": 4
+  },
+  {
+    "id": 26,
+    "date": "12-17-2026",
+    "session": "evening",
+    "numbers": [
+      6,
+      0,
+      1
+    ],
+    "fire": 2
+  },
+  {
+    "id": 27,
+    "date": "12-18-2026",
+    "session": "midday",
+    "numbers": [
+      8,
+      6,
+      6
+    ],
+    "fire": 7
+  },
+  {
+    "id": 28,
+    "date": "12-18-2026",
+    "session": "evening",
+    "numbers": [
+      6,
+      2,
+      5
+    ],
+    "fire": 1
+  },
+  {
+    "id": 29,
+    "date": "12-19-2026",
+    "session": "midday",
+    "numbers": [
+      4,
+      8,
+      7
+    ],
+    "fire": 6
+  },
+  {
+    "id": 30,
+    "date": "12-19-2026",
+    "session": "evening",
+    "numbers": [
+      0,
+      1,
+      1
+    ],
+    "fire": 4
+  },
+  {
+    "id": 31,
+    "date": "12-20-2026",
+    "session": "midday",
+    "numbers": [
+      8,
+      5,
+      7
+    ],
+    "fire": 7
+  },
+  {
+    "id": 32,
+    "date": "12-20-2026",
+    "session": "evening",
+    "numbers": [
+      4,
+      6,
+      3
+    ],
+    "fire": 5
+  },
+  {
+    "id": 33,
+    "date": "12-21-2026",
+    "session": "midday",
+    "numbers": [
+      3,
+      1,
+      2
+    ],
+    "fire": 5
+  },
+  {
+    "id": 34,
+    "date": "12-21-2026",
+    "session": "evening",
+    "numbers": [
+      0,
+      9,
+      7
+    ],
+    "fire": 4
+  },
+  {
+    "id": 35,
+    "date": "12-22-2026",
+    "session": "midday",
+    "numbers": [
+      5,
+      4,
+      2
+    ],
+    "fire": 7
+  },
+  {
+    "id": 36,
+    "date": "12-22-2026",
+    "session": "evening",
+    "numbers": [
+      1,
+      1,
+      2
+    ],
+    "fire": 1
+  },
+  {
+    "id": 37,
+    "date": "12-23-2026",
+    "session": "midday",
+    "numbers": [
+      3,
+      7,
+      4
+    ],
+    "fire": 8
+  },
+  {
+    "id": 38,
+    "date": "12-23-2026",
+    "session": "evening",
+    "numbers": [
+      2,
+      4,
+      6
+    ],
+    "fire": 9
+  },
+  {
+    "id": 39,
+    "date": "12-24-2026",
+    "session": "midday",
+    "numbers": [
+      6,
+      8,
+      4
+    ],
+    "fire": 9
+  },
+  {
+    "id": 40,
+    "date": "12-24-2026",
+    "session": "evening",
+    "numbers": [
+      7,
+      6,
+      1
+    ],
+    "fire": 3
+  },
+  {
+    "id": 41,
+    "date": "12-25-2026",
+    "session": "midday",
+    "numbers": [
+      2,
+      1,
+      7
+    ],
+    "fire": 8
+  },
+  {
+    "id": 42,
+    "date": "12-25-2026",
+    "session": "evening",
+    "numbers": [
+      8,
+      5,
+      6
+    ],
+    "fire": 5
+  },
+  {
+    "id": 43,
+    "date": "12-26-2026",
+    "session": "midday",
+    "numbers": [
+      7,
+      6,
+      6
+    ],
+    "fire": 6
+  },
+  {
+    "id": 44,
+    "date": "12-26-2026",
+    "session": "evening",
+    "numbers": [
+      9,
+      7,
+      1
+    ],
+    "fire": 2
+  },
+  {
+    "id": 45,
+    "date": "12-27-2026",
+    "session": "midday",
+    "numbers": [
+      4,
+      1,
+      9
+    ],
+    "fire": 6
+  },
+  {
+    "id": 46,
+    "date": "12-27-2026",
+    "session": "evening",
+    "numbers": [
+      6,
+      7,
+      4
+    ],
+    "fire": 3
+  },
+  {
+    "id": 47,
+    "date": "12-28-2026",
+    "session": "midday",
+    "numbers": [
+      5,
+      2,
+      5
+    ],
+    "fire": 4
+  },
+  {
+    "id": 48,
+    "date": "12-28-2026",
+    "session": "evening",
+    "numbers": [
+      0,
+      7,
+      2
+    ],
+    "fire": 8
+  },
+  {
+    "id": 49,
+    "date": "12-29-2026",
+    "session": "midday",
+    "numbers": [
+      3,
+      9,
+      2
+    ],
+    "fire": 4
+  },
+  {
+    "id": 50,
+    "date": "12-29-2026",
+    "session": "evening",
+    "numbers": [
+      1,
+      1,
+      9
+    ],
+    "fire": 4
+  }
+]

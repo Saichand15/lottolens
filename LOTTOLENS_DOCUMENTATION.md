@@ -28,12 +28,13 @@
 
 ## 1. Project Overview
 
-LottoLens is a full-stack React application for analyzing lottery draw patterns. It supports two lotteries:
+LottoLens is a full-stack React application for analyzing lottery draw patterns. It supports multiple lotteries:
 
 | Lottery | Format | Numbers | Data |
 |---------|--------|---------|------|
 | **LottoLens (Main)** | Pick 5/45 | 1–45 | Supabase + `all_draws.json` (343+ draws) |
 | **Powerball** | Pick 5/69 + PB 1/26 | 1–69 main, 1–26 PB | `all_pb_draws.json` (1,346 draws) |
+| **PickLens (IL Pick 3)** | Pick 3 + Fire | Digits 0–9 (internally normalized to 1–10) | `all_pick3_draws.json` (latest 50 draws) |
 
 The app is **not just a statistics viewer** — it implements a novel **Beam Touch Arithmetic Prediction** methodology discovered and validated by the project owner through systematic research.
 
@@ -69,6 +70,7 @@ lottery-react/
 ├── public/
 │   ├── all_draws.json          ← 333 LottoLens draws (fallback)
 │   └── all_pb_draws.json       ← 1,346 Powerball draws
+│   └── all_pick3_draws.json    ← 50 Pick 3 draws (midday/evening + fire)
 ├── netlify/
 │   └── functions/
 │       └── ai-chat.js          ← Serverless AI chat endpoint
@@ -81,6 +83,7 @@ lottery-react/
     ├── utils/
     │   ├── predictionEngine.js ← LottoLens prediction (45 numbers)
     │   ├── pbEngine.js         ← Powerball prediction (69 numbers)
+    │   ├── p3Engine.js         ← Pick 3 prediction (normalized 1–10)
     │   └── dataUtils.js        ← Matrix data builders
     ├── components/
     │   ├── Grid.jsx            ← Draw matrix grid (rows=numbers, cols=draws)
@@ -107,6 +110,15 @@ lottery-react/
             ├── PBMatrixPage.jsx
             ├── PBPredict.jsx
             └── PBAddResult.jsx
+        └── pick3/
+            ├── P3Dashboard.jsx
+            ├── P3History.jsx
+            ├── P3MatrixPage.jsx
+            ├── P3FireMatrixPage.jsx
+            ├── P3Predict.jsx
+            ├── P3BeamPredict.jsx
+            ├── P3HotGrid.jsx
+            └── P3AddResult.jsx
 ```
 
 ---
@@ -823,6 +835,16 @@ Ranking by total arithmetic vote count gives noisy results — low-number differ
 /powerball/matrix    → PBMatrixPage
 /powerball/predict   → PBPredict
 /powerball/add       → PBAddResult
+/pick3               → P3Dashboard
+/pick3/history       → P3History
+/pick3/matrix        → P3MatrixPage
+/pick3/fire-matrix   → P3FireMatrixPage
+/pick3/fire-hotgrid  → P3FireHotGrid (Fireball True Friends + Puzzle tabs)
+/pick3/predict       → P3Predict
+/pick3/beam-predict  → P3BeamPredict
+/pick3/hotgrid       → P3HotGrid (True Friends + Puzzle tabs)
+/pick3/add           → P3AddResult
+/truefriends         → TrueFriendsHub (single page jump list for all True Friends puzzle flows)
 ```
 
 ---

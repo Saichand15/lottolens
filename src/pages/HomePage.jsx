@@ -61,6 +61,22 @@ export default function HomePage() {
           </div>
           <div className="home-card-arrow home-card-arrow-mm">→</div>
         </div>
+
+        <div className="home-card home-card-pb" onClick={() => navigate('/pick3')}>
+          <div className="home-card-glow home-card-glow-pb" />
+          <div className="home-card-icon">🟣</div>
+          <div className="home-card-body">
+            <h2 className="home-card-title">PickLens</h2>
+            <p className="home-card-desc">Illinois Pick 3 — full PowerLens-style workflow with dashboard, predict, beam, matrix, true friends and puzzle tabs.</p>
+            <div className="home-card-tags">
+              <span className="home-tag home-tag-pb">3 + Fire</span>
+              <span className="home-tag home-tag-pb">0–9</span>
+              <span className="home-tag home-tag-pb">Last 50</span>
+              <span className="home-tag home-tag-pb">Puzzle</span>
+            </div>
+          </div>
+          <div className="home-card-arrow home-card-arrow-pb">→</div>
+        </div>
       </div>
 
       <p className="home-footer">⚠ For entertainment & pattern analysis only. Lottery outcomes are random.</p>

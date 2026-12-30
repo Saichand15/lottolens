@@ -411,13 +411,30 @@ function calcPairRecipe(aRaw, bRaw, maxNum) {
     }))
 }
 
-export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws, computeLaserHits }) {
+export default function WhiteBallHotGrid({
+  gameName,
+  maxNumber: MAXN,
+  fetchDraws,
+  invalidateCache = null,
+  computeLaserHits,
+  formatNumber = n => n,
+  bonusField = null,
+  bonusLabel = 'Bonus',
+}) {
   const { search } = useLocation()
-  const requestedTab = useMemo(() => new URLSearchParams(search).get('tab'), [search])
-  const initialSideTab = requestedTab === 'truefriends' ? 'truefriends' : 'touch'
+  const isTrueFriendsTabRequested = useMemo(() => {
+    const tabValue = new URLSearchParams(search).get('tab') || ''
+    return tabValue === 'truefriends' || search.includes('tab=truefriends')
+  }, [search])
+  const isSharedPuzzleView = useMemo(() => {
+    const shareValue = new URLSearchParams(search).get('share') || ''
+    return shareValue === '1' || search.includes('share=1')
+  }, [search])
+  const initialSideTab = isTrueFriendsTabRequested ? 'truefriends' : 'touch'
   const buildBoxes = useMemo(() => buildWhiteBallBoxes.bind(null, computeLaserHits), [computeLaserHits])
   const scanOptions = useMemo(() => ({ buildBoxes, maxNumber: MAXN }), [buildBoxes, MAXN])
   const [allDraws, setAllDraws] = useState([])
+  const [allMeta, setAllMeta] = useState([])
   const [loading,  setLoading]  = useState(true)
   const [window_,  setWindow]   = useState(100)
   const [selectedNumber, setSelectedNumber] = useState(null)
@@ -437,15 +454,59 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
   const captureSeenRef = useRef(new Set())
   const scrollRef = useRef(null)
 
+  const loadDraws = useCallback(async (forceRefresh = false) => {
+    if (forceRefresh && typeof invalidateCache === 'function') {
+      invalidateCache()
+    }
+
+    const data = await fetchDraws()
+    const rows = Array.isArray(data) ? data : []
+    setAllDraws(rows.map(r => {
+      if (Array.isArray(r)) return r.slice().sort((a, b) => a - b)
+      return (r?.numbers || []).slice().sort((a, b) => a - b)
+    }))
+    setAllMeta(rows.map(r => ({
+      bonus: bonusField ? r?.[bonusField] : undefined,
+      session: r?.session || null,
+    })))
+  }, [bonusField, fetchDraws, invalidateCache])
+
   useEffect(() => {
-    fetchDraws()
-      .then(d => setAllDraws(d.map(r => r.numbers.slice().sort((a, b) => a - b))))
-      .finally(() => setLoading(false))
-  }, [fetchDraws])
+    let active = true
+    loadDraws()
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [loadDraws])
+
+  useEffect(() => {
+    const refresh = () => { loadDraws(true).catch(() => {}) }
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    const timer = setInterval(refresh, 15000)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+  }, [loadDraws])
 
   useEffect(() => {
     setSideTab(initialSideTab)
   }, [initialSideTab])
+
+  useEffect(() => {
+    if (isSharedPuzzleView) setSideTab('truefriends')
+  }, [isSharedPuzzleView])
+
+  useEffect(() => {
+    if (isSharedPuzzleView) setPanelOpen(true)
+  }, [isSharedPuzzleView])
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollLeft = scrollRef.current.scrollWidth
@@ -455,8 +516,14 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
     () => window_ === 'ALL' ? allDraws : allDraws.slice(-window_),
     [allDraws, window_]
   )
+  const drawMeta = useMemo(
+    () => window_ === 'ALL' ? allMeta : allMeta.slice(-window_),
+    [allMeta, window_]
+  )
 
   const drawSets = useMemo(() => draws.map(d => new Set(d)), [draws])
+  const fmt = useCallback((n) => formatNumber(n), [formatNumber])
+  const fmtDraw = useCallback((draw = []) => draw.map(n => fmt(n)).join(', '), [fmt])
 
   const freq = useMemo(() => {
     const f = {}
@@ -743,8 +810,8 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
   const pairInputValue = selectedPair.length === 2 ? selectedPair.join(',') : pairStepInput
   const pairCalcData = useMemo(() => buildDigitPairCalculator(pairInputValue, MAXN), [pairInputValue])
   const touchDigitData = useMemo(() => buildTouchDigitOverlap(laserHits, activeDir, allDraws.slice(-5)), [laserHits, activeDir, allDraws])
-  const puzzleDataVisible = panelOpen && selectedNumber != null && (sideTab === 'puzzles' || sideTab === 'compare' || sideTab === 'brain' || sideTab === 'truefriends')
-  const showPuzzleOverview = panelOpen && selectedNumber != null && (sideTab === 'puzzles' || sideTab === 'compare' || sideTab === 'truefriends' || sideTab === 'changes')
+  const puzzleDataVisible = (isSharedPuzzleView || (panelOpen && selectedNumber != null)) && (sideTab === 'puzzles' || sideTab === 'compare' || sideTab === 'brain' || sideTab === 'truefriends')
+  const showPuzzleOverview = (isSharedPuzzleView || (panelOpen && selectedNumber != null)) && (sideTab === 'puzzles' || sideTab === 'compare' || sideTab === 'truefriends' || sideTab === 'changes')
   const puzzleDrawNumber = puzzleDraw === 'latest' ? allDraws.length : Number(puzzleDraw)
 
   const puzzleOverview = useMemo(() => {
@@ -821,6 +888,7 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
 
   const trueSatisfiedBySeed = useMemo(() => {
     const supportStep = trueStep === 'default' ? undefined : trueStep === 'auto' ? 'auto' : Number(trueStep)
+    const minSeedIndexProofs = (isSharedPuzzleView || MAXN <= 10) ? 1 : 2
     const evidence = analyzePuzzleBoxes(puzzleOverview.boxes, { maxNumber: MAXN, supportStep })
     return puzzleOverview.boxes.map(box => {
       const items = evidence
@@ -833,7 +901,7 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
           const chain = (item.chainMatches || []).filter(match => match.seed === box.seed)
           const count = (item.countMatches || []).filter(match => match.seed === box.seed)
           const corroborationCount = [step, pattern, triad, chain, count].filter(list => list.length > 0).length
-          if (seedIndexed.length < 2 && corroborationCount === 0) return null
+          if (seedIndexed.length < minSeedIndexProofs && corroborationCount === 0) return null
           const highlightIndices = new Set()
           seedIndexed.forEach(match => {
             if (Number.isInteger(match?.source?.index)) highlightIndices.add(match.source.index)
@@ -865,7 +933,7 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
           a.number - b.number)
       return { seed: box.seed, values: box.values, items }
     })
-  }, [puzzleOverview.boxes, trueStep])
+  }, [puzzleOverview.boxes, trueStep, isSharedPuzzleView, MAXN])
 
   const secondHopBySeed = useMemo(() => {
     const supportStep = trueStep === 'default' ? undefined : trueStep === 'auto' ? 'auto' : Number(trueStep)
@@ -979,6 +1047,8 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
   if (loading) return <div className="hg-loading"><div className="hg-spinner"/>Loading {gameName} hot grid...</div>
 
   const lastDraw = allDraws[allDraws.length - 1] || []
+  const lastMeta = allMeta[allMeta.length - 1] || null
+  const hasBonus = bonusField && lastMeta?.bonus != null
   const puzzleDrawSelector = (
     <label className="hg-puzzle-draw-label">
       Draw
@@ -987,7 +1057,7 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
         <option value="latest">Latest{allDraws.length > 0 ? ` - D${allDraws.length}` : ''}</option>
         {allDraws.slice(0, -1).map((draw, idx) => {
           const number = idx + 1
-          return <option key={number} value={number}>D{number} - {draw.join(', ')}</option>
+          return <option key={number} value={number}>D{number} - {fmtDraw(draw)}</option>
         }).reverse()}
       </select>
     </label>
@@ -1005,51 +1075,58 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
   )
 
   return (
-    <div className={`hg-page ${showPuzzleOverview ? 'hg-puzzle-mode' : ''} ${sideTab === 'brain' && panelOpen ? 'hg-brain-mode' : ''}`}>
-      <div className="hg-header">
-        <div>
-          <h1 className="hg-title">{gameName} Hot Number Grid</h1>
-          <p className="hg-sub">
-            {draws.length} draws shown / {allDraws.length} total | sorted hot to cold
-            {lastDraw.length > 0 && <span className="hg-latest-label"> | Latest: <strong>{lastDraw.join(', ')}</strong></span>}
-          </p>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-          <div className="hg-dir-toggles">
-            {['NE','NW','SE','SW'].map(dir => (
-              <button
-                key={dir}
-                className={`hg-dir-btn hg-dir-btn-${dir.toLowerCase()} ${activeDir[dir] ? 'active' : ''}`}
-                onClick={() => handleDirToggle(dir)}
-              >{dir}</button>
-            ))}
+    <div className={`hg-page ${showPuzzleOverview ? 'hg-puzzle-mode' : ''} ${sideTab === 'brain' && panelOpen ? 'hg-brain-mode' : ''} ${isSharedPuzzleView ? 'hg-share-only' : ''}`}>
+      {!isSharedPuzzleView && (
+        <div className="hg-header">
+          <div>
+            <h1 className="hg-title">{gameName} Hot Number Grid</h1>
+            <p className="hg-sub">
+              {draws.length} draws shown / {allDraws.length} total | sorted hot to cold
+              {lastDraw.length > 0 && <span className="hg-latest-label"> | Latest: <strong>{fmtDraw(lastDraw)}</strong></span>}
+              {hasBonus && <span className="hg-latest-label"> | {bonusLabel}: <strong>{fmt(lastMeta.bonus)}</strong></span>}
+              {lastMeta?.session && <span className="hg-latest-label"> | {lastMeta.session}</span>}
+            </p>
           </div>
-          <div className="hg-window-btns">
-            {WINDOW_OPTIONS.map(opt => (
-              <button
-                key={opt}
-                className={`hg-wbtn ${window_ === opt ? 'active' : ''}`}
-                onClick={() => { setWindow(opt); setSelectedCell(null) }}
-              >{opt}</button>
-            ))}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+            <div className="hg-dir-toggles">
+              {['NE','NW','SE','SW'].map(dir => (
+                <button
+                  key={dir}
+                  className={`hg-dir-btn hg-dir-btn-${dir.toLowerCase()} ${activeDir[dir] ? 'active' : ''}`}
+                  onClick={() => handleDirToggle(dir)}
+                >{dir}</button>
+              ))}
+            </div>
+            <div className="hg-window-btns">
+              {WINDOW_OPTIONS.map(opt => (
+                <button
+                  key={opt}
+                  className={`hg-wbtn ${window_ === opt ? 'active' : ''}`}
+                  onClick={() => { setWindow(opt); setSelectedCell(null) }}
+                >{opt}</button>
+              ))}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* -- Debug bar -- */}
-      <div className="hg-debug-bar">
-        {debugInfo
-          ? debugInfo.split(' | ').map((seg, i) => (
-              <span key={i} className={`hg-dbg-seg ${seg.startsWith('DBG') ? 'hg-dbg-label' : seg.includes('hit=0') ? 'hg-dbg-zero' : seg.includes('hit=') ? 'hg-dbg-hit' : ''}`}>
-                {seg}
-              </span>
-            ))
-          : <span className="hg-dbg-idle">click any gold cell to fire laser</span>
-        }
-      </div>
+      {!isSharedPuzzleView && (
+        <div className="hg-debug-bar">
+          {debugInfo
+            ? debugInfo.split(' | ').map((seg, i) => (
+                <span key={i} className={`hg-dbg-seg ${seg.startsWith('DBG') ? 'hg-dbg-label' : seg.includes('hit=0') ? 'hg-dbg-zero' : seg.includes('hit=') ? 'hg-dbg-hit' : ''}`}>
+                  {seg}
+                </span>
+              ))
+            : <span className="hg-dbg-idle">click any gold cell to fire laser</span>
+          }
+        </div>
+      )}
 
       <div className="hg-body">
 
+        {!isSharedPuzzleView && (
         <div className="hg-grid-area">
 
           {/* LEFT: fixed row labels */}
@@ -1074,7 +1151,7 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                   onClick={() => handleRowClick(n)}
                 >
                   <span className="hg-rank">#{rank + 1}</span>
-                  <span className="hg-num">{n}</span>
+                  <span className="hg-num">{fmt(n)}</span>
                   <div className="hg-freq-bar-wrap">
                     <div className="hg-freq-bar" style={{ width: `${(count / maxFreq) * 100}%` }}/>
                   </div>
@@ -1093,10 +1170,12 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
               {draws.map((_, ci) => {
                 const drawNum  = allDraws.length - draws.length + ci + 1
                 const isLatest = ci === draws.length - 1
+                const bonusRaw = drawMeta[ci]?.bonus
                 return (
                   <div
                     key={ci}
                     className={`hg-col-hdr ${isLatest ? 'hg-col-latest' : ''}`}
+                    title={bonusRaw != null ? `${bonusLabel}: ${fmt(bonusRaw)}` : undefined}
                     style={{ width: CELL_W }}
                   >
                     {isLatest ? `D${drawNum}` : (draws.length - ci) % 10 === 0 ? drawNum : ''}
@@ -1128,6 +1207,7 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                       const isLatestCol = ci === draws.length - 1
                       const isCellSel   = selectedCell?.rowNum === n && selectedCell?.colIdx === ci
                       const isNumHigh   = isSelN && appeared
+                      const repeatCount = draws[ci].reduce((sum, val) => sum + (val === n ? 1 : 0), 0)
                       return (
                         <div
                           key={ci}
@@ -1140,9 +1220,14 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                           ].join(' ')}
                           style={{ width: CELL_W, height: CELL_H, flexShrink: 0 }}
                           onClick={() => appeared && handleCellClick(ci, n)}
-                          title={appeared ? `D${allDraws.length - draws.length + ci + 1}: ${draws[ci].join(',')}` : ''}
+                          title={appeared ? `D${allDraws.length - draws.length + ci + 1}: ${fmtDraw(draws[ci])}` : ''}
                         >
-                          {appeared && <span className="hg-cell-num">{n}</span>}
+                          {appeared && (
+                            <>
+                              <span className="hg-cell-num">{fmt(n)}</span>
+                              {repeatCount > 1 && <span className="hg-cell-repeat">x{repeatCount}</span>}
+                            </>
+                          )}
                         </div>
                       )
                     })}
@@ -1167,32 +1252,38 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
             </div>
           </div>
         </div>
+        )}
 
         {/* Side panel */}
-        {panelOpen && selectedNumber && (
+        {(isSharedPuzzleView || (panelOpen && selectedNumber)) && (
           <div className="hg-side">
             <div className="hg-analysis-card">
 
               {/* Header */}
-              <div className="hg-analysis-header">
-                <span className="hg-analysis-title">
-                  <span className="hg-num-badge">{selectedNumber}</span>
-                  {selectedCell && <span className="hg-cell-ref"> D{allDraws.length - draws.length + selectedCell.colIdx + 1}</span>}
-                </span>
-                <button className="hg-close-btn" onClick={handleClose}>?</button>
-              </div>
+              {!isSharedPuzzleView && (
+                <div className="hg-analysis-header">
+                  <span className="hg-analysis-title">
+                    <span className="hg-num-badge">{fmt(selectedNumber)}</span>
+                    {selectedCell && <span className="hg-cell-ref"> D{allDraws.length - draws.length + selectedCell.colIdx + 1}</span>}
+                  </span>
+                  <button className="hg-close-btn" onClick={handleClose}>?</button>
+                </div>
+              )}
 
               {/* Stats row always visible */}
-              <div className="hg-stats-row">
-                <div className="hg-stat"><strong>{freq[selectedNumber]}</strong><span>last {draws.length}</span></div>
-                <div className="hg-stat"><strong>{allDraws.filter(d => d.includes(selectedNumber)).length}</strong><span>all-time</span></div>
-                <div className="hg-stat"><strong>{gapMap[selectedNumber] || 0}</strong><span>gap</span></div>
-                <div className="hg-stat"><strong>{((allDraws.filter(d => d.includes(selectedNumber)).length / (allDraws.length || 1)) * 100).toFixed(1)}%</strong><span>hit rate</span></div>
-              </div>
+              {!isSharedPuzzleView && (
+                <div className="hg-stats-row">
+                  <div className="hg-stat"><strong>{freq[selectedNumber]}</strong><span>last {draws.length}</span></div>
+                  <div className="hg-stat"><strong>{allDraws.filter(d => d.includes(selectedNumber)).length}</strong><span>all-time</span></div>
+                  <div className="hg-stat"><strong>{gapMap[selectedNumber] || 0}</strong><span>gap</span></div>
+                  <div className="hg-stat"><strong>{((allDraws.filter(d => d.includes(selectedNumber)).length / (allDraws.length || 1)) * 100).toFixed(1)}%</strong><span>hit rate</span></div>
+                </div>
+              )}
 
               {/* Tabs */}
-              <div className="hg-tabs">
-                {[
+              {!isSharedPuzzleView && (
+                <div className="hg-tabs">
+                  {[
                   { key: 'touch', label: 'Touch' },
                   { key: 'math',  label: `Math ${mathCandidates.length ? `(${mathCandidates.length})` : ''}` },
                   { key: 'capture', label: `Repeat Capture ${repeatStrong.length ? `(${repeatStrong.length})` : ''}` },
@@ -1205,14 +1296,29 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                   { key: 'compare', label: 'Compare' },
                   { key: 'brain', label: 'AI Brain' },
                   { key: 'stats', label: 'Stats' },
-                ].map(t => (
-                  <button
-                    key={t.key}
-                    className={`hg-tab ${sideTab === t.key ? 'active' : ''}`}
-                    onClick={() => setSideTab(t.key)}
-                  >{t.label}</button>
-                ))}
-              </div>
+                  ].map(t => (
+                    <button
+                      key={t.key}
+                      className={`hg-tab ${sideTab === t.key ? 'active' : ''}`}
+                      onClick={() => setSideTab(t.key)}
+                    >{t.label}</button>
+                  ))}
+                </div>
+              )}
+              {isSharedPuzzleView && (
+                <div className="hg-tabs hg-share-tabs">
+                  {[
+                    { key: 'truefriends', label: 'True Friends' },
+                    { key: 'puzzles', label: 'All Puzzle Values' },
+                  ].map(t => (
+                    <button
+                      key={t.key}
+                      className={`hg-tab ${sideTab === t.key ? 'active' : ''}`}
+                      onClick={() => setSideTab(t.key)}
+                    >{t.label}</button>
+                  ))}
+                </div>
+              )}
 
               {/* -- TOUCH TAB -- */}
               {sideTab === 'touch' && (
@@ -1276,7 +1382,7 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
 
                           <div className="hg-math-tags" style={{ marginTop: 6 }}>
                             {(touchDigitData.nums || []).map(n => (
-                              <span key={`touch-num-${n}`} className="hg-math-tag hg-tag-hit">{n}</span>
+                              <span key={`touch-num-${n}`} className="hg-math-tag hg-tag-hit">{fmt(n)}</span>
                             ))}
                           </div>
 
@@ -1286,7 +1392,7 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                               <div className="hg-touch-exact-list">
                                 {touchDigitData.exact.slice(0, 8).map(({ n, pairCount, tripleCount, total, recentCount, recentDraws, labels }) => (
                                   <button key={`touch-exact-${n}`} className="hg-touch-exact-pill" onClick={() => handleRowClick(n)}>
-                                    <span className="hg-touch-exact-num">{n}</span>
+                                    <span className="hg-touch-exact-num">{fmt(n)}</span>
                                     <span className="hg-touch-exact-meta">{pairCount} pairs  {tripleCount} triples  {total} hits  in {recentCount} of last 5</span>
                                     <span className="hg-touch-exact-formula">{labels.slice(0, 3).join(' | ')}</span>
                                     <span className="hg-touch-exact-draws">{recentDraws.slice(0, 3).map(d => `D${d}`).join('  ')}</span>
@@ -1302,7 +1408,7 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                                 {touchDigitData.common.slice(0, 10).map(({ n, pairCount, tripleCount, total, recentCount }) => (
                                   <div key={`touch-common-${n}`} className="hg-pair-card">
                                     <div className="hg-pair-card-head">
-                                      <span className="hg-pair-value">{n}</span>
+                                      <span className="hg-pair-value">{fmt(n)}</span>
                                       <span className="hg-pair-index">{pairCount + tripleCount} combos</span>
                                     </div>
                                     <div className="hg-pair-card-total">{total} formula hits</div>
@@ -1314,7 +1420,7 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                               <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
                                 {touchDigitData.common.slice(0, 6).map(({ n, labels }) => (
                                   <div key={`touch-label-${n}`} className="hg-history-example-row">
-                                    <span className="hg-history-example-id">{n}</span>
+                                    <span className="hg-history-example-id">{fmt(n)}</span>
                                     <span className="hg-history-example-next">{labels.slice(0, 2).join(' | ')}</span>
                                   </div>
                                 ))}
@@ -1692,21 +1798,26 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                     <h2 className="hg-analysis-title">All Puzzle Values {draws.length > 0 && `- D${puzzleDrawNumber}`}</h2>
                     {puzzleDrawSelector}
                   </div>
-                  {neighborCheck}
-                  <p className="hg-history-note">
-                    All seed boxes use only the draws available through D{puzzleDrawNumber}. Choose any earlier draw above.
-                  </p>
-                  <div className="hg-puzzle-focus-row">
-                    <label className="hg-puzzle-focus-toggle">
-                      <input type="checkbox" checked={focusOnlyStrong} onChange={event => setFocusOnlyStrong(event.target.checked)} />
-                      Human focus mode (strong proofs only)
-                    </label>
-                  </div>
+                  {!isSharedPuzzleView && neighborCheck}
+                  {!isSharedPuzzleView && (
+                    <>
+                      <p className="hg-history-note">
+                        All seed boxes use only the draws available through D{puzzleDrawNumber}. Choose any earlier draw above.
+                      </p>
+                      <div className="hg-puzzle-focus-row">
+                        <label className="hg-puzzle-focus-toggle">
+                          <input type="checkbox" checked={focusOnlyStrong} onChange={event => setFocusOnlyStrong(event.target.checked)} />
+                          Human focus mode (strong proofs only)
+                        </label>
+                      </div>
+                    </>
+                  )}
                   {!draws.length ? (
                     <p className="hg-tab-empty">No draws available.</p>
                   ) : (
                     <>
                       {!Object.values(activeDir).some(Boolean) && <p className="hg-tab-empty">Enable at least one direction above to calculate values.</p>}
+                      {!isSharedPuzzleView && (
                       <div className="hg-history-card">
                         <h3 className="hg-history-card-title">Human focus shortlist</h3>
                         <p className="hg-history-note">Numbers confirmed by multiple friend proofs, prioritized by seed coverage.</p>
@@ -1724,6 +1835,8 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                           </div>
                         ) : <p className="hg-tab-empty">No strong multi-proof numbers for this draw.</p>}
                       </div>
+                      )}
+                      {!isSharedPuzzleView && (
                       <div className="hg-history-card hg-puzzle-ranking">
                         <h3 className="hg-history-card-title">Combined values - most repeated first</h3>
                         <p className="hg-history-note">Counts show distinct seed boxes, not clicks. Outlined values appear in two or more boxes.</p>
@@ -1732,7 +1845,7 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                             {puzzleOverview.ranking.map(item => (
                               <div key={item.number} className={`hg-capture-pill ${item.seeds.length >= 2 ? 'hg-puzzle-repeat' : ''}`}
                                 title={`Seeds: ${item.seeds.join(', ')}; average strength: ${item.avgStrength.toFixed(2)}`}>
-                                <span>{item.number}</span>
+                                <span>{fmt(item.number)}</span>
                                 <small>{item.seeds.length} / {puzzleOverview.boxes.length} seeds</small>
                                 <small>Seeds: {item.seeds.join(', ')}</small>
                               </div>
@@ -1740,6 +1853,8 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                           </div>
                         ) : <p className="hg-tab-empty">No capture values for this draw and these directions.</p>}
                       </div>
+                      )}
+                      {!isSharedPuzzleView && (
                       <section className="hg-history-card hg-lshape-panel" aria-label="L-shape calculations">
                         <h3 className="hg-history-card-title">L-shape calculations - repeated exact results</h3>
                         <p className="hg-history-note">
@@ -1751,7 +1866,7 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                               <article key={result.number} className={`hg-lshape-result ${result.strong ? 'hg-lshape-strong' : ''}`}
                                 aria-label={`L-shape result ${result.number}`}>
                                 <div className="hg-capture-head-row">
-                                  <span className="hg-capture-num">{result.number}</span>
+                                  <span className="hg-capture-num">{fmt(result.number)}</span>
                                   {result.strong && <strong className="hg-lshape-strength">Strong</strong>}
                                 </div>
                                 <p className="hg-history-note">
@@ -1763,21 +1878,23 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                           </div>
                         ) : <p className="hg-tab-empty">No exact L-shape matches for this draw and these directions.</p>}
                       </section>
+                      )}
                       <div className="hg-puzzle-boxes">
                         {puzzleOverview.boxes.map(box => (
                           <article className="hg-history-card hg-puzzle-box" key={box.seed} aria-label={`Seed ${box.seed}`}>
-                            <h3 className="hg-history-card-title">Seed <span className="hg-num-badge">{box.seed}</span> - D{puzzleDrawNumber}</h3>
-                            <p className="hg-history-note">Touched values: {box.touched.join(', ') || 'none'}</p>
+                            <h3 className="hg-history-card-title">Seed <span className="hg-num-badge">{fmt(box.seed)}</span> - D{puzzleDrawNumber}</h3>
+                            <p className="hg-history-note">Touched values: {box.touched.length ? box.touched.map(fmt).join(', ') : 'none'}</p>
                             <div className="hg-history-examples-title">All captured values (latest ranking)</div>
                             <div className="hg-capture-all-grid">
                               {box.values.map(item => (
                                 <div className="hg-capture-pill" key={item.n}
                                   title={`${item.pairCount} pairs, ${item.tripleCount} triples, ${item.recentCount} recent draws`}>
-                                  <span>{item.n}</span>
+                                  <span>{fmt(item.n)}</span>
                                   <small>{item.seedCount}s</small>
                                 </div>
                               ))}
                             </div>
+                            {!isSharedPuzzleView && (
                             <div className="hg-puzzle-friends">
                               <details>
                                 <summary className="hg-history-examples-title">Close friends in this seed</summary>
@@ -1804,6 +1921,7 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                                 ) : <p className="hg-tab-empty">No close-friend proofs for this seed yet.</p>}
                               </details>
                             </div>
+                            )}
                             {!box.values.length && <p className="hg-tab-empty">No capture values for this seed.</p>}
                           </article>
                         ))}
@@ -1819,40 +1937,44 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                     <h2 className="hg-analysis-title">True Satisfied Puzzle Friends {draws.length > 0 && `- D${puzzleDrawNumber}`}</h2>
                     <div className="hg-puzzle-toolbar-controls">
                       {puzzleDrawSelector}
-                      {trueStepSelector}
+                      {!isSharedPuzzleView && trueStepSelector}
                     </div>
                   </div>
-                  {neighborCheck}
-                  <p className="hg-history-note">
-                    Strict filter only: must pass seed-index rule for that seed (1/10, 2/20, ... 5), plus extra same-seed corroboration.
-                    Supporting cells must touch (beside, above, below). The Step selector can force 1s / 2s / 3s... on every cell (Default keeps each cell's own displayed s-count plus the seed step).
-                    This hides weaker dummy-style friends and keeps only strong satisfied proofs. Second-hop results (15 - (3 + 2) = 10, then 10 - 1s = 9) are listed separately under each seed.
-                  </p>
+                  {!isSharedPuzzleView && neighborCheck}
+                  {!isSharedPuzzleView && (
+                    <p className="hg-history-note">
+                      Strict filter only: must pass seed-index rule for that seed (1/10, 2/20, ... 5), plus extra same-seed corroboration.
+                      Supporting cells must touch (beside, above, below). The Step selector can force 1s / 2s / 3s... on every cell (Default keeps each cell's own displayed s-count plus the seed step).
+                      This hides weaker dummy-style friends and keeps only strong satisfied proofs. Second-hop results (15 - (3 + 2) = 10, then 10 - 1s = 9) are listed separately under each seed.
+                    </p>
+                  )}
                   {!draws.length ? (
                     <p className="hg-tab-empty">No draws available.</p>
                   ) : (
                     <>
                       {!Object.values(activeDir).some(Boolean) && <p className="hg-tab-empty">Enable at least one direction above to calculate values.</p>}
-                      <div className="hg-history-card">
-                        <h3 className="hg-history-card-title">Cross-seed true satisfied shortlist</h3>
-                        {trueSatisfiedSummary.length ? (
-                          <div className="hg-puzzle-values">
-                            {trueSatisfiedSummary.map(item => (
-                              <button type="button" key={`pb-true-summary-${item.number}`} className={`hg-capture-pill ${item.seedCount >= 2 ? 'hg-puzzle-repeat' : ''}`}
-                                onClick={() => handleRowClick(item.number)} title={`Seeds: ${item.seeds.join(', ')}`}>
-                                <span>{item.number}</span>
-                                <small>{item.seedCount} seeds</small>
-                                <small>{item.proofs} seed-index proofs</small>
-                              </button>
-                            ))}
-                          </div>
-                        ) : <p className="hg-tab-empty">No strict true-satisfied numbers for this draw.</p>}
-                      </div>
+                      {!isSharedPuzzleView && (
+                        <div className="hg-history-card">
+                          <h3 className="hg-history-card-title">Cross-seed true satisfied shortlist</h3>
+                          {trueSatisfiedSummary.length ? (
+                            <div className="hg-puzzle-values">
+                              {trueSatisfiedSummary.map(item => (
+                                <button type="button" key={`pb-true-summary-${item.number}`} className={`hg-capture-pill ${item.seedCount >= 2 ? 'hg-puzzle-repeat' : ''}`}
+                                  onClick={() => handleRowClick(item.number)} title={`Seeds: ${item.seeds.join(', ')}`}>
+                                  <span>{fmt(item.number)}</span>
+                                  <small>{item.seedCount} seeds</small>
+                                  <small>{item.proofs} seed-index proofs</small>
+                                </button>
+                              ))}
+                            </div>
+                          ) : <p className="hg-tab-empty">No strict true-satisfied numbers for this draw.</p>}
+                        </div>
+                      )}
                       <div className="hg-puzzle-boxes">
                         {trueSatisfiedBySeed.map(seedInfo => (
                           <article className="hg-history-card hg-puzzle-box" key={`pb-true-${seedInfo.seed}`} aria-label={`True friends in seed ${seedInfo.seed}`}>
-                            <h3 className="hg-history-card-title">Seed <span className="hg-num-badge">{seedInfo.seed}</span> - true satisfied only</h3>
-                            {!!seedInfo.values?.length && (
+                            <h3 className="hg-history-card-title">Seed <span className="hg-num-badge">{fmt(seedInfo.seed)}</span> - true satisfied only</h3>
+                            {!isSharedPuzzleView && !!seedInfo.values?.length && (
                               <div className="hg-capture-all-grid">
                                 {seedInfo.values.map((cell, index) => {
                                   const number = cell.n ?? cell.number
@@ -1860,19 +1982,39 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                                   const isRelated = seedInfo.items.some(item => (item.highlightIndices || []).includes(index))
                                   return (
                                     <div key={`pb-true-grid-${seedInfo.seed}-${index}`} className={`hg-capture-pill hg-true-grid-cell ${isTrue ? 'hg-true-hit' : ''} ${!isTrue && isRelated ? 'hg-true-related' : ''}`}>
-                                      <span>{number}</span>
+                                      <span>{fmt(number)}</span>
                                       <small>{cell.seedCount}s</small>
                                     </div>
                                   )
                                 })}
                               </div>
                             )}
-                            {seedInfo.items.length ? (
+                            {isSharedPuzzleView && (
+                              seedInfo.items.length ? (
+                                <div className="hg-puzzle-values">
+                                  {seedInfo.items.map(item => (
+                                    <button
+                                      type="button"
+                                      key={`pb-true-share-${seedInfo.seed}-${item.number}`}
+                                      className="hg-capture-pill hg-puzzle-repeat"
+                                      onClick={() => handleRowClick(item.number)}
+                                      title={`Seed-index proofs: ${item.seedIndexProofs}`}
+                                    >
+                                      <span>{fmt(item.number)}</span>
+                                      <small>{item.seedIndexProofs} proofs</small>
+                                    </button>
+                                  ))}
+                                </div>
+                              ) : (
+                                <p className="hg-tab-empty">No true friends for this seed.</p>
+                              )
+                            )}
+                            {!isSharedPuzzleView && seedInfo.items.length ? (
                               <div className="hg-puzzle-friend-list">
                                 {seedInfo.items.map(item => (
                                   <details key={`pb-true-${seedInfo.seed}-${item.number}`} className="hg-puzzle-friend-card">
                                     <summary>
-                                      <span className="hg-capture-num">{item.number}</span>
+                                      <span className="hg-capture-num">{fmt(item.number)}</span>
                                       <span className="hg-history-note">seed-index proofs: {item.seedIndexProofs} · corroboration: {item.corroborationCount}</span>
                                     </summary>
                                     <div className="hg-puzzle-friend-proofs">
@@ -1881,15 +2023,15 @@ export default function WhiteBallHotGrid({ gameName, maxNumber: MAXN, fetchDraws
                                   </details>
                                 ))}
                               </div>
-                            ) : <p className="hg-tab-empty">No strict true friends in this seed.</p>}
-                            {!!secondHopBySeed.find(hop => hop.seed === seedInfo.seed)?.items.length && (
+                            ) : !isSharedPuzzleView ? <p className="hg-tab-empty">No strict true friends in this seed.</p> : null}
+                            {!isSharedPuzzleView && !!secondHopBySeed.find(hop => hop.seed === seedInfo.seed)?.items.length && (
                               <details className="hg-puzzle-friends">
                                 <summary className="hg-history-examples-title hg-hop-summary">Second hop ({secondHopBySeed.find(hop => hop.seed === seedInfo.seed).items.length}) - pair lands on a cell, then cell +/- step</summary>
                                 <div className="hg-puzzle-friend-list">
                                   {secondHopBySeed.find(hop => hop.seed === seedInfo.seed).items.map(item => (
                                     <details key={`hop-${seedInfo.seed}-${item.number}`} className="hg-puzzle-friend-card">
                                       <summary>
-                                        <span className="hg-capture-num">{item.number}</span>
+                                        <span className="hg-capture-num">{fmt(item.number)}</span>
                                         <span className="hg-history-note">{item.paths.length} path{item.paths.length === 1 ? '' : 's'} · {item.step}s{item.strict ? ' · also a strict true friend' : ''}</span>
                                       </summary>
                                       <div className="hg-puzzle-friend-proofs">

@@ -87,6 +87,17 @@
   font-size: 13px;
 }
 
+.nav-link-backhub {
+  background: #4338ca;
+  color: #fff;
+  font-weight: 700;
+}
+
+.nav-link-backhub:hover {
+  background: #3730a3;
+  color: #fff;
+}
+
 .nav-link-truefriends {
   background: #16a34a;
   color: #fff;
@@ -117,6 +128,17 @@
 
 .nav-link-truefriends-mm:hover {
   background: #d97706;
+  color: #fff;
+}
+
+.nav-link-truefriends-hub {
+  background: #7c3aed;
+  color: #fff;
+  font-weight: 700;
+}
+
+.nav-link-truefriends-hub:hover {
+  background: #6d28d9;
   color: #fff;
 }
 

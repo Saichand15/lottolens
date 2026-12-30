@@ -412,3 +412,171 @@ export async function insertMMDraw(drawNumber, numbers, mb, drawDate) {
 
   return { supabaseSaved, supabaseError }
 }
+
+// ─── PICK 3 DRAWS (normalized digits) ────────────────────────────────────────
+// Raw source digits are 0–9. Internally we store as 1–10 to stay compatible
+// with existing matrix/grid tooling that expects numbers starting at 1.
+let _p3DrawsCache = null
+const P3_LOCAL_KEY = 'pick3_draws_manual_v1'
+
+function toIsoDateFromUs(v) {
+  if (!v) return null
+  const text = String(v).trim()
+  const m = text.match(/^(\d{2})-(\d{2})-(\d{4})$/)
+  if (m) {
+    const mm = m[1]
+    const dd = m[2]
+    const yyyy = m[3]
+    return `${yyyy}-${mm}-${dd}`
+  }
+  return toIsoDate(text)
+}
+
+function normalizeP3Draw(raw) {
+  const id = Number(raw?.id ?? raw?.draw_number)
+  if (!id || id < 1) return null
+
+  const numbersRaw = Array.isArray(raw?.numbers)
+    ? raw.numbers.map(Number)
+    : [raw?.n1, raw?.n2, raw?.n3].map(Number)
+
+  if (numbersRaw.length !== 3 || numbersRaw.some(n => !Number.isInteger(n) || n < 0 || n > 9)) return null
+
+  const fireRaw = Number(raw?.fire)
+  if (!Number.isInteger(fireRaw) || fireRaw < 0 || fireRaw > 9) return null
+
+  return {
+    id,
+    numbers: numbersRaw.map(n => n + 1),
+    fire: fireRaw + 1,
+    date: toIsoDateFromUs(raw?.date ?? raw?.draw_date),
+    session: raw?.session === 'evening' ? 'evening' : 'midday'
+  }
+}
+
+function readLocalP3Draws() {
+  if (!canUseLocalStorage()) return []
+  try {
+    const raw = window.localStorage.getItem(P3_LOCAL_KEY)
+    if (!raw) return []
+    const arr = JSON.parse(raw)
+    if (!Array.isArray(arr)) return []
+    return arr.map(normalizeP3Draw).filter(Boolean)
+  } catch {
+    return []
+  }
+}
+
+function writeLocalP3Draws(draws) {
+  if (!canUseLocalStorage()) return
+  try {
+    const raw = draws.map(d => ({
+      id: d.id,
+      numbers: (d.numbers || []).map(n => n - 1),
+      fire: (d.fire || 1) - 1,
+      date: d.date,
+      session: d.session
+    }))
+    window.localStorage.setItem(P3_LOCAL_KEY, JSON.stringify(raw))
+  } catch {
+    // ignore storage failures
+  }
+}
+
+function mergeP3Draws(...drawLists) {
+  const map = new Map()
+  drawLists.flat().forEach(d => {
+    const n = normalizeP3Draw(d)
+    if (!n) return
+    const key = n.date ? `${n.date}|${n.session}` : `id:${n.id}`
+    map.set(key, n)
+  })
+
+  const sorted = [...map.values()].sort((a, b) => {
+    if (a.date && b.date && a.date !== b.date) return a.date.localeCompare(b.date)
+    if (a.session !== b.session) return a.session === 'midday' ? -1 : 1
+    return a.id - b.id
+  })
+
+  return sorted.map((row, idx) => ({ ...row, id: idx + 1 }))
+}
+
+export async function fetchAllP3Draws() {
+  let fileDraws = []
+  try {
+    const res = await fetch('/all_pick3_draws.json')
+    if (res.ok) {
+      const data = await res.json()
+      if (Array.isArray(data)) fileDraws = data
+    }
+  } catch {}
+
+  let supabaseDraws = []
+  try {
+    const { data, error } = await sbQuery(() =>
+      supabase.from('pick3_draws').select('draw_number,n1,n2,n3,fire,draw_date,session').order('draw_number', { ascending: true })
+    )
+    if (!error && Array.isArray(data)) {
+      supabaseDraws = data.map(r => ({
+        id: r.draw_number,
+        numbers: [r.n1, r.n2, r.n3],
+        fire: r.fire,
+        date: r.draw_date,
+        session: r.session
+      }))
+    }
+  } catch {}
+
+  const localDraws = readLocalP3Draws()
+  _p3DrawsCache = mergeP3Draws(fileDraws, supabaseDraws, localDraws)
+  return _p3DrawsCache
+}
+
+export function invalidateP3Cache() {
+  _p3DrawsCache = null
+}
+
+export async function insertP3Draw(drawNumber, numbers, fire, drawDate, session = 'midday') {
+  const normalized = normalizeP3Draw({
+    id: drawNumber,
+    numbers,
+    fire,
+    date: drawDate || new Date().toISOString().split('T')[0],
+    session
+  })
+  if (!normalized) throw new Error('Invalid Pick 3 draw payload.')
+
+  const current = _p3DrawsCache || await fetchAllP3Draws()
+  _p3DrawsCache = mergeP3Draws(current, [normalized])
+  writeLocalP3Draws(_p3DrawsCache)
+
+  const [n1, n2, n3] = normalized.numbers.map(n => n - 1)
+  const fireRaw = normalized.fire - 1
+  let supabaseSaved = true
+  let supabaseError = null
+  try {
+    const { error } = await sbQuery(() =>
+      supabase.from('pick3_draws').upsert(
+        {
+          draw_number: normalized.id,
+          n1,
+          n2,
+          n3,
+          fire: fireRaw,
+          draw_date: normalized.date || null,
+          session: normalized.session
+        },
+        { onConflict: 'draw_number' }
+      )
+    )
+    if (error) {
+      supabaseSaved = false
+      supabaseError = error.message
+    }
+  } catch (e) {
+    supabaseSaved = false
+    supabaseError = e.message
+  }
+
+  return { supabaseSaved, supabaseError }
+}
