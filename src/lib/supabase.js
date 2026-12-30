@@ -489,20 +489,24 @@ function writeLocalP3Draws(draws) {
 
 function mergeP3Draws(...drawLists) {
   const map = new Map()
+  let fallbackIndex = 0
   drawLists.flat().forEach(d => {
     const n = normalizeP3Draw(d)
     if (!n) return
-    const key = n.date ? `${n.date}|${n.session}` : `id:${n.id}`
+    const key = Number.isInteger(n.id) && n.id > 0
+      ? `id:${n.id}`
+      : (n.date ? `${n.date}|${n.session}` : `fallback:${fallbackIndex++}`)
     map.set(key, n)
   })
 
   const sorted = [...map.values()].sort((a, b) => {
+    if (a.id !== b.id) return a.id - b.id
     if (a.date && b.date && a.date !== b.date) return a.date.localeCompare(b.date)
     if (a.session !== b.session) return a.session === 'midday' ? -1 : 1
-    return a.id - b.id
+    return 0
   })
 
-  return sorted.map((row, idx) => ({ ...row, id: idx + 1 }))
+  return sorted
 }
 
 export async function fetchAllP3Draws() {
